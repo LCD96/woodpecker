@@ -21,7 +21,7 @@ import { fmtLine, getEval, winChance } from "../lib/openings/evals";
 import { addMoves, isMine, loadGraph, pathTo, reachable, type Graph } from "../lib/openings/repertoire";
 import { BONUS_CHANCE, pickBonus, type Bonus } from "../lib/openings/bonus";
 import { grade, isNew, Rating, sessionCards, type Grade } from "../lib/openings/srs";
-import { useSettings } from "../lib/settings";
+import { getSettings, useSettings } from "../lib/settings";
 
 const STEP = 450;            // pausa entre jugadas automáticas
 const REFUTE_STEP = 800;
@@ -189,20 +189,20 @@ export function OpeningTrainer({ repId, onExit }: { repId: string; onExit: () =>
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const gr = await loadGraph(repId);
+      const [gr, s] = await Promise.all([loadGraph(repId), getSettings()]);   // el hook aún devuelve los valores por defecto
       if (!gr || cancelled) return;
       const live = reachable(gr);
       const mineAt = new Set(gr.moves.filter((m) => isMine(gr.rep, m.from)).map((m) => m.from));
       const repCards = (await db.cards.where("repId").equals(repId).toArray())
         .filter((c) => live.has(c.pos) && mineAt.has(c.pos))
         .sort((a, b) => a.due.localeCompare(b.due));
-      const { due, fresh } = sessionCards(repCards, await db.cards.toArray(), settings.newCardsPerDay);
+      const { due, fresh } = sessionCards(repCards, await db.cards.toArray(), s.newCardsPerDay);
       g.current = gr;
       cards.current = new Map(repCards.map((c) => [c.pos, c]));
       queue.current = new Set([...due, ...fresh].map((c) => c.pos));
       setGraph(gr);
       setScore({ done: 0, correct: 0, total: queue.current.size });
-      bonusRef.current = { on: settings.openingBonus, seen: new Set(), used: 0, since: 0, max: Math.max(1, Math.round(queue.current.size / 6)) };
+      bonusRef.current = { on: s.openingBonus, seen: new Set(), used: 0, since: 0, max: Math.max(1, Math.round(queue.current.size / 6)) };
       step(START_FEN);
     })();
     return () => { cancelled = true; };
