@@ -30,6 +30,8 @@ type Phase = "loading" | "auto" | "ask" | "checking" | "refuting" | "wrong" | "f
 
 /** Respuestas normales entre dos jugadas extra */
 const BONUS_GAP = 3;
+/** Primera jugada (número de movimiento) en la que el rival puede salirse: antes ya no sería la misma apertura */
+const BONUS_MIN_MOVE = 3;
 
 interface BonusState {
   /** Posición antes de la jugada del rival, para seguir después */
@@ -125,9 +127,11 @@ export function OpeningTrainer({ repId, onExit }: { repId: string; onExit: () =>
 
   // ---------- Jugada extra ----------
 
+  const moveNo = (f: string) => +f.split(" ")[5] || 1;
+
   async function maybeBonus(gr: Graph, f: string) {
     const st = bonusRef.current, key = posKey(f);
-    if (!st.on || turnOf(f) === gr.rep.color || st.seen.has(key) || st.since < BONUS_GAP || st.used >= st.max) return;
+    if (!st.on || turnOf(f) === gr.rep.color || moveNo(f) < BONUS_MIN_MOVE || st.seen.has(key) || st.since < BONUS_GAP || st.used >= st.max) return;
     st.seen.add(key);                       // una sola tirada por posición: si no, saldría siempre en las primeras jugadas
     if (Math.random() > BONUS_CHANCE) return;
     return pickBonus(gr, f).catch(() => undefined);
