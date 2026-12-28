@@ -29,7 +29,15 @@ export function Board({ fen, orientation, turnColor, dests, lastMove, onMove, mo
 
   useEffect(() => {
     cg.current = Chessground(el.current!, { animation: { duration: 300 }, coordinates: true, highlight: { lastMove: true, check: true } });
-    return () => cg.current?.destroy();
+    const wrap = el.current!;
+    const clear = () => cg.current?.state.dom.bounds.clear();
+    wrap.addEventListener("touchstart", clear, { capture: true, passive: true });
+    wrap.addEventListener("mousedown", clear, { capture: true });
+    return () => {
+      wrap.removeEventListener("touchstart", clear, { capture: true });
+      wrap.removeEventListener("mousedown", clear, { capture: true });
+      cg.current?.destroy();
+    };
   }, []);
 
   useEffect(() => {
