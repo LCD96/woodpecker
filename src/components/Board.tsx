@@ -17,13 +17,18 @@ interface Props {
   onMove: (from: string, to: string) => void;
   /** Quién puede mover; por defecto el color de abajo */
   movableColor?: "white" | "black" | "both";
+  /** Casilla tocada (p. ej. para dibujar flechas tocando dos casillas) */
+  onSelect?: (square: string) => void;
+  /** Flechas y círculos dibujados por el usuario (clic derecho en el PC); se guardan con la jugada */
+  userShapes?: DrawShape[];
+  onUserShapes?: (shapes: DrawShape[]) => void;
   /** Flechas y círculos (pistas, jugadas sugeridas) */
   shapes?: DrawShape[];
 }
 
 export type { DrawShape };
 
-export function Board({ fen, orientation, turnColor, dests, lastMove, onMove, movableColor, shapes }: Props) {
+export function Board({ fen, orientation, turnColor, dests, lastMove, onMove, movableColor, shapes, onSelect, userShapes, onUserShapes }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const cg = useRef<Api | undefined>(undefined);
 
@@ -50,8 +55,11 @@ export function Board({ fen, orientation, turnColor, dests, lastMove, onMove, mo
         dests: dests as Map<Key, Key[]>,
         events: { after: (from, to) => onMove(from, to) },
       },
+      events: { select: onSelect ? (k) => onSelect(k) : undefined },
+      // Con una FEN, chessground sustituye los dibujos por estos: los de la jugada actual
+      drawable: { onChange: onUserShapes, ...(userShapes ? { shapes: userShapes } : {}) },
     });
-  }, [fen, orientation, turnColor, dests, lastMove, onMove, movableColor]);
+  }, [fen, orientation, turnColor, dests, lastMove, onMove, movableColor, onSelect, userShapes, onUserShapes]);
 
   useEffect(() => { cg.current?.setAutoShapes(shapes ?? []); }, [shapes]);
 

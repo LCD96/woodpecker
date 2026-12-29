@@ -2,12 +2,19 @@ import { useCallback, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PuzzleSolver, type SolveResult } from "../components/PuzzleSolver";
 import { Card } from "../components/charts";
+import { TodayRing } from "../components/PlanParts";
+import { CAUSES, PHASES } from "../lib/analysis";
+import { SET_NAMES, cycleAttempts, type CycleSet } from "../lib/cycles";
 import { db, newId, type Attempt, type GameMistake, type Puzzle, type Review as ReviewRow } from "../lib/db";
+import { lichessGameId } from "../lib/games";
 import { syncGames } from "../lib/lichess";
+import type { Go } from "../lib/nav";
 import { useSettings } from "../lib/settings";
 import { fmtSec, prettyTheme } from "../lib/stats";
 import { usePuzzleMap } from "../lib/puzzleSet";
 
+// Repaso de errores por origen: Woodpecker (puzzles fallados en los ciclos, por conjunto), biblioteca y partidas.
+// Los que has fallado más de una vez se resaltan y van primero.
 
 interface Item {
   key: string;
@@ -15,55 +22,89 @@ interface Item {
   title: string;
   sub: string;
   cleared: boolean;          // resuelto en un repaso posterior al último fallo
+  /** Fallos en total: en los ciclos y en los repasos */
+  misses: number;
+  last: string;
   hint?: ReactNode;
 }
+
+type Tab = "puzzle" | "library" | "game";
+const FAST = new Set(["ultraBullet", "bullet", "blitz"]);
+const GENERIC = new Set(["short", "long", "veryLong", "advantage", "crushing", "middlegame", "endgame", "master", "opening", "oneMove"]);
 
 /** ¿Hay un repaso correcto posterior a `since`? */
 const clearedSince = (reviews: ReviewRow[], since: string) => reviews.some((r) => r.correct && r.date > since);
 
-function puzzleItems(attempts: Attempt[], reviews: ReviewRow[], byId: Map<string, Puzzle>): Item[] {
+/** Pendientes primero; luego los más fallados y los más recientes */
+const byPriority = (a: Item, b: Item) => Number(a.cleared) - Number(b.cleared) || b.misses - a.misses || b.last.localeCompare(a.last);
+
+function groupReviews(reviews: ReviewRow[], kind: ReviewRow["kind"]) {
+  const out = new Map<string, ReviewRow[]>();
+  for (const r of reviews) if (r.kind === kind) out.set(r.refId, [...(out.get(r.refId) ?? []), r]);
+  return out;
+}
+
+function puzzleItems(attempts: Attempt[], reviews: ReviewRow[], byId: Map<string, Puzzle>, inCycles: boolean): Item[] {
   const byPuzzle = new Map<string, Attempt[]>();
   for (const a of attempts) byPuzzle.set(a.puzzleId, [...(byPuzzle.get(a.puzzleId) ?? []), a]);
-  const revs = new Map<string, ReviewRow[]>();
-  for (const r of reviews) if (r.kind === "puzzle") revs.set(r.refId, [...(revs.get(r.refId) ?? []), r]);
+  const revs = groupReviews(reviews, "puzzle");
 
   return [...byPuzzle].flatMap(([id, as]) => {
     const fails = as.filter((a) => !a.correct);
     const p = byId.get(id);
     if (!fails.length || !p) return [];
-    const lastFail = fails.reduce((a, b) => (a.date > b.date ? a : b));
+    const rs = revs.get(id) ?? [];
+    const lastFail = [...fails.map((a) => a.date), ...rs.filter((r) => !r.correct).map((r) => r.date)].sort().at(-1)!;
     const failedCycles = new Set(fails.map((a) => a.cycle)).size;
     return [{
       key: id, puzzle: p,
-      title: `${p.themes.filter((t) => !["short", "long", "veryLong", "advantage", "crushing", "middlegame", "endgame", "master"].includes(t)).slice(0, 3).map(prettyTheme).join(", ") || "Puzzle"}`,
-      sub: `★${p.rating} · missed ${fails.length}/${as.length}${failedCycles > 1 ? " · ⚠ blind spot" : ""} · last ${new Date(lastFail.date).toLocaleDateString("en-US")}`,
-      cleared: clearedSince(revs.get(id) ?? [], lastFail.date),
+      title: p.themes.filter((t) => !GENERIC.has(t)).slice(0, 3).map(prettyTheme).join(", ") || "Puzzle",
+      sub: `${p.rating ? `★${p.rating} · ` : "From your games · "}${inCycles ? `missed in ${failedCycles} cycle${failedCycles === 1 ? "" : "s"} (${fails.length}/${as.length} tries)` : `missed ${fails.length}/${as.length} tries`} · last ${new Date(lastFail).toLocaleDateString("en-US")}`,
+      cleared: clearedSince(rs, lastFail),
+      misses: fails.length + rs.filter((r) => !r.correct).length,
+      last: lastFail,
     }];
-  }).sort((a, b) => Number(a.cleared) - Number(b.cleared));
+  }).sort(byPriority);
 }
 
-function gameItems(mistakes: GameMistake[], reviews: ReviewRow[]): Item[] {
-  const revs = new Map<string, ReviewRow[]>();
-  for (const r of reviews) if (r.kind === "game") revs.set(r.refId, [...(revs.get(r.refId) ?? []), r]);
-  return [...mistakes].sort((a, b) => b.date.localeCompare(a.date)).map((m) => ({
-    key: m.id,
-    puzzle: { id: m.id, fen: m.fen, moves: m.moves, rating: 0, themes: [] },
-    title: `${m.judgment === "Blunder" ? "?? Blunder" : "? Mistake"} · move ${Math.floor(m.ply / 2) + 1} vs ${m.opponent}`,
-    sub: `${m.speed} · ${m.opening ?? ""} · ${new Date(m.date).toLocaleDateString("en-US")}`,
-    cleared: (revs.get(m.id) ?? []).some((r) => r.correct),
-    hint: <>
-      In the game you played <strong>{m.played}</strong>; best was <strong>{m.best}</strong>.{" "}
-      <a href={`https://lichess.org/${m.gameId}#${m.ply + 1}`} target="_blank" rel="noreferrer">Open game ↗</a>
-    </>,
-  }));
+function gameItems(mistakes: GameMistake[], reviews: ReviewRow[], inApp: Set<string>, go: Go): Item[] {
+  const revs = groupReviews(reviews, "game");
+  return mistakes.filter((m) => m.inReview !== false).map((m) => {
+    const rs = revs.get(m.id) ?? [];
+    const gameId = m.gameRef ?? (inApp.has(lichessGameId(m.gameId)) ? lichessGameId(m.gameId) : undefined);
+    const tags = [m.phase && PHASES[m.phase], m.cause && CAUSES[m.cause], m.theme && (m.theme === "positional" ? "Positional" : prettyTheme(m.theme))].filter(Boolean);
+    const fails = rs.filter((r) => !r.correct).map((r) => r.date).sort();
+    return {
+      key: m.id,
+      puzzle: { id: m.id, fen: m.fen, moves: m.moves, rating: 0, themes: [] },
+      title: `${m.judgment === "Blunder" ? "?? Blunder" : "? Mistake"} · move ${Math.floor(m.ply / 2) + 1} vs ${m.opponent}`,
+      sub: [m.speed, m.opening, new Date(m.date).toLocaleDateString("en-US"), ...tags].filter(Boolean).join(" · "),
+      cleared: clearedSince(rs, fails.at(-1) ?? ""),
+      misses: fails.length,
+      last: fails.at(-1) ?? m.date,
+      hint: <>
+        In the game you played <strong>{m.played}</strong>; best was <strong>{m.best}</strong>.{" "}
+        {gameId
+          ? <button className="link" onClick={() => go({ game: gameId })}>Open game</button>
+          : /^\w{8}$/.test(m.gameId) && <a href={`https://lichess.org/${m.gameId}#${m.ply + 1}`} target="_blank" rel="noreferrer">Open game ↗</a>}
+      </>,
+    };
+  }).sort(byPriority);
 }
 
-export function Review() {
-  const [tab, setTab] = useState<"puzzle" | "game">("puzzle");
+interface GameFilters { pace?: "slow" | "fast"; judgment?: GameMistake["judgment"]; }
+
+export function Review({ go }: { go: Go }) {
+  const [tab, setTab] = useState<Tab>("puzzle");
+  const { activeSet } = useSettings();
+  const [set, setSet] = useState<CycleSet>();
+  const [repeatOnly, setRepeatOnly] = useState(false);
+  const [gf, setGf] = useState<GameFilters>({});
   const data = useLiveQuery(async () => ({
     attempts: await db.attempts.toArray(),
     reviews: await db.reviews.toArray(),
     mistakes: await db.gameMistakes.toArray(),
+    games: new Set(await db.games.toCollection().primaryKeys()),
   }), []);
   const [queue, setQueue] = useState<Item[]>();
   const [idx, setIdx] = useState(0);
@@ -73,14 +114,23 @@ export function Review() {
   const current = queue?.[idx];
   const onResult = useCallback(async (r: SolveResult) => {
     if (!current) return;
-    await db.reviews.add({ id: newId(), kind: tab, refId: current.key, correct: r.correct, timeMs: r.timeMs, date: new Date().toISOString() });
+    await db.reviews.add({ id: newId(), kind: tab === "game" ? "game" : "puzzle", refId: current.key, correct: r.correct, timeMs: r.timeMs, date: new Date().toISOString() });
   }, [current, tab]);
 
   if (!data || !byId) return <div className="screen"><p className="muted center">Loading…</p></div>;
-  const items = tab === "puzzle" ? puzzleItems(data.attempts, data.reviews, byId) : gameItems(data.mistakes, data.reviews);
+  const mistakes = data.mistakes.filter((m) => (!gf.pace || FAST.has(m.speed) === (gf.pace === "fast")) && (!gf.judgment || m.judgment === gf.judgment));
+  const free = data.attempts.filter((a) => a.mode === "free");
+  const hasSet2 = data.attempts.some((a) => a.setId === "s2" && a.mode !== "free");
+  const curSet = set ?? (hasSet2 ? activeSet : "s1");
+  const all = tab === "puzzle" ? puzzleItems(cycleAttempts(data.attempts, curSet), data.reviews, byId, true)
+    : tab === "library" ? puzzleItems(free, data.reviews, byId, false)
+    : gameItems(mistakes, data.reviews, data.games, go);
+  const items = repeatOnly ? all.filter((i) => i.misses > 1) : all;
   const pending = items.filter((i) => !i.cleared);
+  const repeats = all.filter((i) => i.misses > 1 && !i.cleared).length;
 
   const start = (list: Item[], at = 0) => { setQueue(list); setIdx(at); };
+  const switchTab = (t: Tab) => { setTab(t); setLimit(25); };
 
   if (queue && current) {
     return (
@@ -88,8 +138,10 @@ export function Review() {
         <div className="train-head">
           <div className="train-meta">
             <button className="btn ghost" onClick={() => setQueue(undefined)}>← Back</button>
-            <span className="muted small">{idx + 1}/{queue.length} · {current.title}</span>
+            <span className="muted small">{idx + 1}/{queue.length} · {current.title}{current.misses > 1 ? ` · missed ${current.misses}×` : ""}</span>
           </div>
+          <span className="grow" />
+          <TodayRing block="tactica" />
         </div>
         <PuzzleSolver key={current.key + idx} puzzle={current.puzzle} onResult={onResult} failHint={current.hint}
                       onNext={() => idx + 1 < queue.length ? setIdx(idx + 1) : setQueue(undefined)} />
@@ -97,27 +149,46 @@ export function Review() {
     );
   }
 
+  const gchip = <K extends keyof GameFilters>(k: K, v: GameFilters[K], label: string) => (
+    <button key={`${k}-${v}`} className={gf[k] === v ? "on" : ""} onClick={() => setGf({ ...gf, [k]: gf[k] === v ? undefined : v })}>{label}</button>
+  );
+
   return (
     <div className="screen">
-      <div className="seg wide">
-        <button className={tab === "puzzle" ? "on" : ""} onClick={() => setTab("puzzle")}>Missed puzzles</button>
-        <button className={tab === "game" ? "on" : ""} onClick={() => setTab("game")}>Lichess games</button>
+      <div className="ring-row">
+        <div className="seg wide grow">
+          <button className={tab === "puzzle" ? "on" : ""} onClick={() => switchTab("puzzle")}>Woodpecker</button>
+          {free.length > 0 && <button className={tab === "library" ? "on" : ""} onClick={() => switchTab("library")}>Library</button>}
+          <button className={tab === "game" ? "on" : ""} onClick={() => switchTab("game")}>Games</button>
+        </div>
+        <TodayRing block="tactica" />
       </div>
 
       {tab === "game" && <GameSync />}
 
       <Card title={`${pending.length} to review`} right={pending.length > 0 &&
         <button className="btn primary" onClick={() => start(pending)}>Review all</button>}>
+        <div className="chips">
+          {tab === "puzzle" && hasSet2 && (["s1", "s2"] as const).map((s) =>
+            <button key={s} className={curSet === s ? "on" : ""} onClick={() => setSet(s)}>{SET_NAMES[s]}</button>)}
+          <button className={repeatOnly ? "on" : ""} onClick={() => setRepeatOnly(!repeatOnly)}>Missed 2+ times{repeats ? ` (${repeats})` : ""}</button>
+          {tab === "game" && <>
+            {gchip("pace", "slow", "Slow games")}{gchip("pace", "fast", "Blitz & bullet")}
+            {gchip("judgment", "Blunder", "Blunders")}{gchip("judgment", "Mistake", "Mistakes")}
+          </>}
+        </div>
         {!items.length && <p className="muted small">
-          {tab === "puzzle" ? "No missed puzzles yet. Nice!" : "No mistakes imported yet. Sync your analysed Lichess games above."}
+          {repeatOnly ? "Nothing missed more than once here." : tab !== "game" ? "No missed puzzles yet. Nice!"
+            : "No game mistakes yet. Run the guided analysis on a game, or import them from Lichess above."}
         </p>}
         <ul className="list">
           {items.slice(0, limit).map((it, i) => (
-            <li key={it.key} onClick={() => start(items, i)} className={it.cleared ? "cleared" : ""}>
-              <div>
+            <li key={it.key} onClick={() => start(items, i)} className={`${it.cleared ? "cleared" : ""} ${it.misses > 1 ? "repeat" : ""}`}>
+              <div className="grow">
                 <div className="list-title">{it.cleared && <span className="good">✓ </span>}{it.title}</div>
                 <div className="list-sub">{it.sub}</div>
               </div>
+              {it.misses > 1 && <span className="badge bad" title={`Missed ${it.misses} times`}>×{it.misses}</span>}
               <span className="chev">›</span>
             </li>
           ))}
@@ -149,9 +220,9 @@ function GameSync() {
   };
 
   return (
-    <Card title={<>Lichess · {lichessUser}</>} right={<button className="btn" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Sync games"}</button>}>
-      <p className="small muted">Imports your mistakes and blunders from your last 50 games with computer analysis.
-        Request analysis on Lichess for games you want included.</p>
+    <Card title={<>Lichess · {lichessUser}</>} right={<button className="btn" disabled={busy} onClick={sync}>{busy ? "Syncing…" : "Quick import"}</button>}>
+      <p className="small muted">Takes the mistakes and blunders straight from your last 50 games with Lichess analysis, without tagging them.
+        For the full analysis (your notes, causes, themes), open the game in Games.</p>
       {msg && <p className="small">{msg}</p>}
     </Card>
   );

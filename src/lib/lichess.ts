@@ -99,7 +99,9 @@ export async function syncGames(max = 50) {
   const mistakes = games.flatMap((g) => {
     try { return extractMistakes(g, me); } catch (e) { console.warn(`Skipping game ${g.id}`, e); return []; }
   });
-  await db.gameMistakes.bulkPut(mistakes);
+  // Los que ya están pueden tener etiquetas del análisis guiado: no se tocan
+  const have = new Set(await db.gameMistakes.where("id").anyOf(mistakes.map((m) => m.id)).primaryKeys());
+  await db.gameMistakes.bulkAdd(mistakes.filter((m) => !have.has(m.id)));
   return { games: games.length, mistakes: mistakes.length };
 }
 

@@ -1,10 +1,11 @@
-// Conversión de datos antiguos (base "woodpecker" con ++id, copias v1–v3) al formato actual.
+// Conversión de datos antiguos (base "woodpecker" con ++id, copias v1–v4) al formato actual.
 // La usan la migración automática al arrancar y la importación de copias.
 
 import Dexie, { type Table } from "dexie";
 import {
   CLOUD_URL, cycleId, db, stableId,
-  type Attempt, type Cycle, type GameMistake, type OpeningCard, type Puzzle, type Repertoire, type RepMove, type Review, type Setting,
+  type Attempt, type Cycle, type GameMistake, type OpeningCard, type Phase, type Puzzle, type Repertoire, type RepMove, type Review,
+  type Book, type BookStudy, type Concept, type ConceptNote, type Game, type GameNote, type Setting, type Task, type TimeLog,
 } from "./db";
 
 /** Ajustes que se quedan en el dispositivo */
@@ -20,6 +21,15 @@ export interface RawData {
   repertoires?: Repertoire[];
   repMoves?: RepMove[];
   cards?: OpeningCard[];
+  phases?: Phase[];
+  tasks?: Task[];
+  timeLogs?: TimeLog[];
+  games?: Game[];
+  gameNotes?: GameNote[];
+  books?: Book[];
+  bookStudies?: BookStudy[];
+  concepts?: Concept[];
+  conceptNotes?: ConceptNote[];
 }
 
 /** Convierte al formato actual; las tablas que no vengan quedan undefined (no se tocan al importar) */
@@ -29,7 +39,7 @@ export function normalize(raw: RawData) {
     attempts: raw.attempts?.map((a) => ({
       ...a, id: typeof a.id === "string" ? a.id : stableId("a", `${a.puzzleId}|${a.date}|${a.cycle}`),
     }) as Attempt),
-    cycles: raw.cycles?.map((c) => ({ ...c, id: cycleId(c.n as number) }) as Cycle),
+    cycles: raw.cycles?.map((c) => ({ ...c, id: cycleId(c.n as number, c.setId as "s2" | undefined) }) as Cycle),
     reviews: raw.reviews?.map((r) => ({
       ...r, id: typeof r.id === "string" ? r.id : stableId("r", `${r.kind}|${r.refId}|${r.date}`),
     }) as Review),
@@ -40,6 +50,15 @@ export function normalize(raw: RawData) {
     repertoires: raw.repertoires,
     repMoves: raw.repMoves,
     cards: raw.cards,
+    phases: raw.phases,
+    tasks: raw.tasks,
+    timeLogs: raw.timeLogs,
+    games: raw.games,
+    gameNotes: raw.gameNotes,
+    books: raw.books,
+    bookStudies: raw.bookStudies,
+    concepts: raw.concepts,
+    conceptNotes: raw.conceptNotes,
   };
 }
 
@@ -81,6 +100,7 @@ export async function writeAll(d: ReturnType<typeof normalize>, replace: boolean
   const synced: [Table, unknown[] | undefined][] = [
     [db.attempts, d.attempts], [db.cycles, d.cycles], [db.reviews, d.reviews], [db.gameMistakes, d.gameMistakes],
     [db.settings, d.settings], [db.repertoires, d.repertoires], [db.repMoves, d.repMoves], [db.cards, d.cards],
+    [db.phases, d.phases], [db.tasks, d.tasks], [db.timeLogs, d.timeLogs], [db.games, d.games], [db.gameNotes, d.gameNotes], [db.books, d.books], [db.bookStudies, d.bookStudies], [db.concepts, d.concepts], [db.conceptNotes, d.conceptNotes],
   ];
   await db.transaction("rw", [...synced.map(([t]) => t), db.localSettings, db.puzzles], async () => {
     const localUser = (await db.settings.get("#lichessUser"))?.value;

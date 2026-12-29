@@ -1,10 +1,15 @@
-import { db, type Attempt, type Cycle, type GameMistake, type OpeningCard, type Puzzle, type Repertoire, type RepMove, type Review, type Setting } from "./db";
+import {
+  db, type Attempt, type Cycle, type GameMistake, type OpeningCard, type Phase, type Puzzle, type Repertoire, type RepMove, type Review,
+  type Book, type BookStudy, type Concept, type ConceptNote, type Game, type GameNote, type Setting, type Task, type TimeLog,
+} from "./db";
+import { MISTAKE_PREFIX } from "./cycles";
 import { normalize, writeAll, type RawData } from "./migrate";
+import { ensureBank } from "./puzzleBank";
 
 navigator.storage?.persist?.();
 
 export interface Backup {
-  version: 1 | 2 | 3 | 4;
+  version: 1 | 2 | 3 | 4 | 5;
   exportedAt: string;
   attempts: Attempt[];
   cycles: Cycle[];
@@ -15,10 +20,20 @@ export interface Backup {
   repertoires?: Repertoire[];  // v4: aperturas
   repMoves?: RepMove[];
   cards?: OpeningCard[];
+  phases?: Phase[];            // v5: plan de entrenamiento
+  tasks?: Task[];
+  timeLogs?: TimeLog[];
+  games?: Game[];              // v5: partidas (PGN)
+  gameNotes?: GameNote[];
+  books?: Book[];              // sin los PDF: se quedan en cada dispositivo
+  bookStudies?: BookStudy[];
+  concepts?: Concept[];
+  conceptNotes?: ConceptNote[];
 }
 
 export interface BackupSummary {
   cycle?: number;
+  cycleSet?: "s2";
   cycleDone: number;
   cycleTotal: number;
   attempts: number;
@@ -26,28 +41,36 @@ export interface BackupSummary {
   gameMistakes: number;
   puzzles?: number;
   repMoves?: number;
+  tasks?: number;
+  timeLogs?: number;
+  games?: number;
   lastActivity?: string;
 }
 
 export function summarizeBackup(b: Omit<Backup, "version" | "exportedAt">): BackupSummary {
-  const cur = [...b.cycles].sort((x, y) => x.n - y.n).at(-1);
+  // El último ciclo empezado, de cualquier conjunto
+  const cur = [...b.cycles].sort((x, y) => x.start.localeCompare(y.start)).at(-1);
   const dates = [...b.attempts, ...(b.reviews ?? [])].map((x) => x.date).sort();
   return {
     cycle: cur?.n,
-    cycleDone: cur ? new Set(b.attempts.filter((a) => a.cycle === cur.n).map((a) => a.puzzleId)).size : 0,
+    cycleSet: cur?.setId,
+    cycleDone: cur ? new Set(b.attempts.filter((a) => a.cycle === cur.n && a.mode !== "free" && a.setId === cur.setId).map((a) => a.puzzleId)).size : 0,
     cycleTotal: cur?.order.length ?? 0,
     attempts: b.attempts.length,
     reviews: b.reviews?.length ?? 0,
     gameMistakes: b.gameMistakes?.length ?? 0,
     puzzles: b.puzzles?.length,
     repMoves: b.repMoves?.length,
+    tasks: b.tasks?.length,
+    timeLogs: b.timeLogs?.length,
+    games: b.games?.length,
     lastActivity: dates.at(-1),
   };
 }
 
 export async function localBackup(): Promise<Backup> {
   return {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     attempts: await db.attempts.toArray(),
     cycles: await db.cycles.toArray(),
@@ -55,10 +78,20 @@ export async function localBackup(): Promise<Backup> {
     gameMistakes: await db.gameMistakes.toArray(),
     // El token de Lichess está en localSettings y no se exporta
     settings: await db.settings.toArray(),
-    puzzles: await db.puzzles.toArray(),
+    // La bolsa de la biblioteca viene con la app; el conjunto 2 sí va, porque sus ciclos guardan los ids
+    puzzles: (await db.puzzles.toArray()).filter((p) => p.setId !== "pool"),
     repertoires: await db.repertoires.toArray(),
     repMoves: await db.repMoves.toArray(),
     cards: await db.cards.toArray(),
+    phases: await db.phases.toArray(),
+    tasks: await db.tasks.toArray(),
+    timeLogs: await db.timeLogs.toArray(),
+    games: await db.games.toArray(),
+    gameNotes: await db.gameNotes.toArray(),
+    books: await db.books.toArray(),
+    bookStudies: await db.bookStudies.toArray(),
+    concepts: await db.concepts.toArray(),
+    conceptNotes: await db.conceptNotes.toArray(),
   };
 }
 
@@ -85,13 +118,14 @@ export async function exportData(mode: "download" | "share" = "download") {
 export async function readBackup(file: File): Promise<Backup> {
   let data: Backup;
   try { data = JSON.parse(await file.text()); } catch { throw new Error("This file isn't a Woodpecker backup"); }
-  if (![1, 2, 3, 4].includes(data?.version) || !Array.isArray(data.attempts) || !Array.isArray(data.cycles)) {
+  if (![1, 2, 3, 4, 5].includes(data?.version) || !Array.isArray(data.attempts) || !Array.isArray(data.cycles)) {
     throw new Error("Unsupported or damaged backup file");
   }
   // Todos los puzzles del ciclo deben existir en el set que quedará tras importar
   if (data.puzzles) {
     const ids = new Set(data.puzzles.map((p) => p.id));
-    if (data.cycles.some((c) => c.order.some((id) => !ids.has(id)))) throw new Error("Backup is missing puzzles from its cycles");
+    // Los errores de partidas del conjunto 2 no son puzzles: viven en gameMistakes
+    if (data.cycles.some((c) => c.order.some((id) => !ids.has(id) && !id.startsWith(MISTAKE_PREFIX)))) throw new Error("Backup is missing puzzles from its cycles");
   }
   return data;
 }
@@ -99,4 +133,5 @@ export async function readBackup(file: File): Promise<Backup> {
 /** Sustituye los datos de este dispositivo (y de la nube, si hay sesión) por los de la copia */
 export async function restoreBackup(data: Backup) {
   await writeAll(normalize(data as unknown as RawData), true);
+  await ensureBank();
 }

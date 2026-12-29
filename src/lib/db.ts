@@ -7,15 +7,25 @@ import bundledPuzzles from "../data/puzzles.json";
 // - Sin upgrade(): Dexie Cloud no admite migraciones en el cliente sobre tablas sincronizadas.
 // La base antigua ("woodpecker") se importa una vez al arrancar (ver migrate.ts) y no se borra.
 
-/** URL de la base de Dexie Cloud (npx dexie-cloud create). Sin ella la app funciona solo en local. */
-export const CLOUD_URL: string | undefined = import.meta.env.VITE_DEXIE_CLOUD_URL || undefined;
+/**
+ * URL de la base de Dexie Cloud (npx dexie-cloud create). Sin ella la app funciona solo en local.
+ * Solo en builds de producción: en desarrollo nunca se sincroniza con los datos reales.
+ */
+export const CLOUD_URL: string | undefined = (import.meta.env.PROD && import.meta.env.VITE_DEXIE_CLOUD_URL) || undefined;
 
-export interface Puzzle { id: string; fen: string; moves: string[]; rating: number; themes: string[]; }
+/** s1: el conjunto original (sin setId) · s2: Woodpecker 2 · pool: solo para la biblioteca */
+export type SetId = "s1" | "s2" | "pool";
+
+export interface Puzzle { id: string; fen: string; moves: string[]; rating: number; themes: string[]; setId?: SetId; }
 
 export interface Attempt {
   id: string;
   puzzleId: string;
-  cycle: number;
+  cycle: number;                 // 0 en los intentos libres
+  /** Conjunto del puzzle; sin él, el conjunto 1 */
+  setId?: SetId;
+  /** free: biblioteca (no cuenta para el ciclo) · cycle o sin campo: ciclo de Woodpecker */
+  mode?: "free" | "cycle";
   correct: boolean;
   firstMoveCorrect: boolean;
   timeMs: number;
@@ -25,8 +35,10 @@ export interface Attempt {
 }
 
 export interface Cycle {
-  id: string;                    // `#c${n}`: privado por usuario
-  n: number;
+  id: string;                    // `#c${n}` (conjunto 1) o `#s2c${n}`: privado por usuario
+  n: number;                     // empieza en 1 en cada conjunto
+  /** Sin él, el conjunto 1 */
+  setId?: "s2";
   start: string;
   targetDays: number;
   order: string[];
@@ -43,7 +55,7 @@ export interface Review {
   date: string;
 }
 
-/** Error (mistake/blunder) propio en una partida analizada de Lichess, convertido a puzzle */
+/** Error (mistake/blunder) propio en una partida (análisis de Lichess o análisis guiado), convertido a puzzle */
 export interface GameMistake {
   id: string;                    // `${gameId}-${ply}`
   gameId: string;
@@ -59,7 +71,26 @@ export interface GameMistake {
   speed: string;
   opening?: string;
   date: string;
+  // Etiquetas del análisis guiado (opcionales: los importados de Lichess no las tienen)
+  /** id en la tabla games, si la partida está guardada */
+  gameRef?: string;
+  phase?: GamePhase;
+  theme?: string;
+  cause?: MistakeCause;
+  /** Segundos que te quedaban al pensar la jugada */
+  clock?: number;
+  /** Estabas ganando antes del error */
+  winning?: boolean;
+  /** Lo habías marcado como duda o momento crítico antes de mirar el motor */
+  flagged?: boolean;
+  /** false: guardado solo para las estadísticas, no sale en Repaso */
+  inReview?: boolean;
+  /** Candidato para el conjunto 2 de Woodpecker */
+  toSet?: boolean;
 }
+
+export type GamePhase = "apertura" | "medio" | "final";
+export type MistakeCause = "no-vi-la-amenaza" | "calculo" | "plan" | "tiempo" | "apertura" | "otro";
 
 /** Ajuste sincronizado; la clave lleva "#" delante (privada por usuario) */
 export interface Setting { key: string; value: unknown; }
@@ -107,6 +138,178 @@ export interface EvalLine { uci: string; cp?: number; mate?: number; pv: string[
 /** Caché de evaluaciones (local, no se sincroniza) */
 export interface CachedEval { fen: string; depth: number; lines: EvalLine[]; source: "cloud" | "local"; }
 
+// ---------- Plan de entrenamiento ----------
+
+export type Block = "tactica" | "partidas" | "analisis" | "estrategia" | "finales" | "aperturas" | "lectura";
+
+export interface PhaseBlock {
+  block: Block;
+  minutesPerWeek: number;
+  /** Sesiones por semana; sin indicar, una por cada ~45 min (táctica: cada ~15) */
+  sessions?: number;
+  resourceId?: string;
+}
+
+/** Fase del plan; fechas YYYY-MM-DD. Sin `end` no termina. */
+export interface Phase {
+  id: string;                    // `#ph${n}`
+  name: string;
+  start: string;
+  end?: string;
+  reviewDate?: string;
+  blocks: PhaseBlock[];
+  /** Un concepto de estrategia por semana, desde el inicio de la fase */
+  concepts?: string[];
+  notes?: string;
+}
+
+export interface Task {
+  id: string;
+  date: string;                  // YYYY-MM-DD
+  block: Block;
+  title: string;
+  minutes: number;
+  /** Lo que abre "Start": "woodpecker", "cards", "game", "analysis", "concept", "model"… */
+  refType?: string;
+  refId?: string;
+  /** Sesión fija repartida entre varios bloques (la clase del club): al terminarla se dice cuánto fue a cada uno */
+  split?: Block[];
+  done: boolean;
+  source: "auto" | "manual";
+}
+
+/** Sesión fija semanal (p. ej. la clase del club), que el planificador coloca antes que nada */
+export interface FixedSession {
+  weekday: number;               // 0 = lunes
+  title: string;
+  minutes: number;
+  /** Bloques de los que se descuenta, a partes iguales al planificar */
+  blocks: Block[];
+}
+
+export interface TimeLog {
+  id: string;
+  start: string;                 // ISO
+  end: string;
+  minutes: number;
+  block: Block;
+  refType?: string;
+  refId?: string;
+  /** auto: tiempo activo en una pantalla · timer: cronómetro · manual: añadido a mano */
+  source: "auto" | "timer" | "manual";
+}
+
+// ---------- Partidas ----------
+
+export type AnalysisStatus = "pendiente" | "propio" | "motor" | "terminado";
+
+export interface Game {
+  id: string;                    // Lichess: `#li${lichessId}` (sin duplicados); resto: newId()
+  source: "lichess" | "club" | "manual";
+  lichessId?: string;
+  pgn: string;
+  date: string;                  // YYYY-MM-DD (o ISO si se conoce la hora)
+  white: string;
+  black: string;
+  myColor: "white" | "black";
+  result: "1-0" | "0-1" | "1/2-1/2" | "*";
+  timeControl?: string;          // "600+5", "90+30"…
+  speed: string;                 // blitz · rapid · classical · correspondence
+  opening?: string;
+  eco?: string;
+  event?: string;
+  round?: string;
+  hasEvals: boolean;
+  hasClocks: boolean;
+  analysisStatus: AnalysisStatus;
+  tags?: string[];
+  created: string;               // ISO
+  /** Stockfish jugada a jugada en la línea principal: [i] = posición tras i medias jugadas (0 = inicial) */
+  engineEvals?: (EvalPoint | null)[];
+  engineDepth?: number;
+  /** El PGN tiene cambios tuyos (variantes, comentarios): avisar antes de sustituirlo */
+  edited?: boolean;
+}
+
+export interface EvalPoint { cp?: number; mate?: number; /** mejor jugada (uci) */ best?: string; }
+
+export type NoteKind = "critico" | "duda" | "plan";
+
+/** Nota del análisis propio (sin motor) en una jugada de la línea principal */
+export interface GameNote {
+  id: string;
+  gameId: string;                // id en la tabla games
+  ply: number;                   // 0 = antes de la primera jugada
+  kind: NoteKind;
+  text: string;
+  created: string;
+}
+
+// ---------- Libros ----------
+
+/** activo: el que lees ahora (uno por bloque) · en-cola: el siguiente · consulta: de referencia, sin orden */
+export type BookStatus = "activo" | "en-cola" | "terminado" | "consulta";
+
+export interface Book {
+  id: string;
+  title: string;
+  author?: string;
+  /** Bloque al que cuenta su tiempo */
+  block: Block;
+  status: BookStatus;
+  /** Orden en la cola de su bloque */
+  order: number;
+  /** El PDF vive en este dispositivo (OPFS), nunca en la base ni en la nube: aquí solo su nombre */
+  fileName?: string;
+  pageCount?: number;
+  currentPage: number;
+  currentChapter?: string;
+  notes?: string;
+  created: string;
+  finished?: string;
+}
+
+/** Estudio en el tablero mientras se lee un libro (una partida del libro, una posición…), con variantes y comentarios */
+export interface BookStudy {
+  id: string;
+  bookId: string;
+  title: string;
+  /** Página del libro donde está */
+  page?: number;
+  pgn: string;
+  created: string;
+  updated: string;
+}
+
+// ---------- Conceptos ----------
+
+/** Un concepto para estudiar (cadenas de peones, Lucena…). Las fases lo planean por su nombre, una semana cada uno. */
+export interface Concept {
+  id: string;
+  name: string;
+  /** Bloque al que cuenta su tiempo */
+  block: Block;
+  /** Familia dentro del bloque: "Pawn structure", "Rook endings"… */
+  category: string;
+  /** Resumen con las ideas clave, escrito por ti */
+  summary?: string;
+  created: string;
+  updated?: string;
+}
+
+/** Lo aprendido de una fuente (un vídeo, un capítulo, la clase) sobre un concepto */
+export interface ConceptNote {
+  id: string;
+  conceptId: string;
+  source?: string;
+  url?: string;
+  text: string;
+  created: string;
+}
+
+/** PDF guardado en la base local, solo donde el navegador no deja escribir en OPFS */
+export interface BookFile { id: string; data: Blob; }
+
 class WoodpeckerDB extends Dexie {
   attempts!: Table<Attempt, string>;
   cycles!: Table<Cycle, string>;
@@ -116,11 +319,21 @@ class WoodpeckerDB extends Dexie {
   repertoires!: Table<Repertoire, string>;
   repMoves!: Table<RepMove, string>;
   cards!: Table<OpeningCard, string>;
+  phases!: Table<Phase, string>;
+  tasks!: Table<Task, string>;
+  timeLogs!: Table<TimeLog, string>;
+  games!: Table<Game, string>;
+  gameNotes!: Table<GameNote, string>;
+  books!: Table<Book, string>;
+  bookStudies!: Table<BookStudy, string>;
+  concepts!: Table<Concept, string>;
+  conceptNotes!: Table<ConceptNote, string>;
   // Solo locales:
   /** Set de puzzles; es el mismo en todos los dispositivos (va en el código) y viaja en las copias */
   puzzles!: Table<Puzzle, string>;
   localSettings!: Table<Setting, string>;
   evals!: Table<CachedEval, string>;
+  bookFiles!: Table<BookFile, string>;
 
   constructor() {
     super(CLOUD_URL ? "woodpecker-sync" : "woodpecker-local", { addons: CLOUD_URL ? [dexieCloud] : [] });
@@ -137,11 +350,38 @@ class WoodpeckerDB extends Dexie {
       localSettings: "key",
       evals: "fen",
     });
+    // Solo añade tablas: los datos de la versión 1 siguen valiendo tal cual
+    this.version(2).stores({
+      phases: "id, start",
+      tasks: "id, date",
+      timeLogs: "id, start, block",
+    });
+    this.version(3).stores({
+      games: "id, lichessId, date, analysisStatus",
+    });
+    this.version(4).stores({
+      gameNotes: "id, gameId",
+    });
+    // puzzles es local: añadir el índice no toca nada sincronizado
+    this.version(5).stores({
+      puzzles: "id, setId",
+    });
+    this.version(6).stores({
+      books: "id, status",
+      bookFiles: "id",
+    });
+    this.version(7).stores({
+      bookStudies: "id, bookId",
+    });
+    this.version(8).stores({
+      concepts: "id, block",
+      conceptNotes: "id, conceptId",
+    });
     if (CLOUD_URL) {
       this.cloud.configure({
         databaseUrl: CLOUD_URL,
         requireAuth: false,
-        unsyncedTables: ["puzzles", "localSettings", "evals"],
+        unsyncedTables: ["puzzles", "localSettings", "evals", "bookFiles"],
       });
     }
     this.on("ready", async () => {
@@ -168,4 +408,4 @@ export function stableId(prefix: string, text: string) {
   return `${prefix}${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
-export const cycleId = (n: number) => `#c${n}`;
+export const cycleId = (n: number, setId?: "s2") => (setId ? `#${setId}c${n}` : `#c${n}`);

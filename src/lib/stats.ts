@@ -1,4 +1,4 @@
-import type { Attempt, Cycle, Puzzle, Review } from "./db";
+import type { Attempt, Cycle, Puzzle, Review, TimeLog } from "./db";
 
 const mediana = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
 const media = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
@@ -58,8 +58,11 @@ export function lastDays(n: number) {
 
 export interface DayStats extends Summary { key: string; label: string; minutes: number; }
 
-/** Minutos = tiempo pensando en puzzles del ciclo + repasos de errores */
-export function daily(attempts: Attempt[], reviews: Review[], n = 7): DayStats[] {
+/** Cronómetro y minutos añadidos a mano, con la misma forma que intentos y repasos */
+const asTimed = (logs: TimeLog[]) => logs.map((l) => ({ date: l.start, timeMs: l.minutes * 60000 }));
+
+/** Minutos = tiempo pensando en puzzles del ciclo + repasos de errores + tiempo registrado del resto de bloques */
+export function daily(attempts: Attempt[], reviews: Review[], n = 7, logs: TimeLog[] = []): DayStats[] {
   const days = lastDays(n);
   const att = new Map<string, Attempt[]>(), ms = new Map<string, number>();
   for (const a of attempts) {
@@ -67,33 +70,35 @@ export function daily(attempts: Attempt[], reviews: Review[], n = 7): DayStats[]
     att.set(k, [...(att.get(k) ?? []), a]);
     ms.set(k, (ms.get(k) ?? 0) + a.timeMs);
   }
-  for (const r of reviews) { const k = dayKey(r.date); ms.set(k, (ms.get(k) ?? 0) + r.timeMs); }
+  for (const r of [...reviews, ...asTimed(logs)]) { const k = dayKey(r.date); ms.set(k, (ms.get(k) ?? 0) + r.timeMs); }
   return days.map((d) => ({ key: d.key, label: d.label, ...summarize(att.get(d.key) ?? []), minutes: (ms.get(d.key) ?? 0) / 60000 }));
 }
 
-export function minutesToday(attempts: Attempt[], reviews: Review[]) {
+export function minutesToday(attempts: Attempt[], reviews: Review[], logs: TimeLog[] = []) {
   const today = dayKey(new Date());
-  return [...attempts, ...reviews].filter((x) => dayKey(x.date) === today).reduce((s, x) => s + x.timeMs, 0) / 60000;
+  return [...attempts, ...reviews, ...asTimed(logs)].filter((x) => dayKey(x.date) === today).reduce((s, x) => s + x.timeMs, 0) / 60000;
 }
 
 /** Minutos de hoy por actividad y puzzles del ciclo resueltos hoy */
-export function todayBreakdown(attempts: Attempt[], reviews: Review[]) {
+export function todayBreakdown(attempts: Attempt[], reviews: Review[], logs: TimeLog[] = []) {
   const today = dayKey(new Date());
   const a = attempts.filter((x) => dayKey(x.date) === today);
   const r = reviews.filter((x) => dayKey(x.date) === today);
+  const l = asTimed(logs).filter((x) => dayKey(x.date) === today);
   const min = (xs: { timeMs: number }[]) => xs.reduce((s, x) => s + x.timeMs, 0) / 60000;
   return {
-    total: min(a) + min(r),
+    total: min(a) + min(r) + min(l),
     puzzles: min(a), puzzlesCount: a.length,
     review: min(r.filter((x) => x.kind !== "opening")),
     openings: min(r.filter((x) => x.kind === "opening")),
+    other: min(l),
   };
 }
 
 /** Días seguidos (hasta hoy, o ayer si hoy aún no se ha cumplido) alcanzando el objetivo */
-export function goalStreak(attempts: Attempt[], reviews: Review[], goalMin: number) {
+export function goalStreak(attempts: Attempt[], reviews: Review[], goalMin: number, logs: TimeLog[] = []) {
   const ms = new Map<string, number>();
-  for (const x of [...attempts, ...reviews]) { const k = dayKey(x.date); ms.set(k, (ms.get(k) ?? 0) + x.timeMs); }
+  for (const x of [...attempts, ...reviews, ...asTimed(logs)]) { const k = dayKey(x.date); ms.set(k, (ms.get(k) ?? 0) + x.timeMs); }
   const met = (d: Date) => (ms.get(dayKey(d)) ?? 0) / 60000 >= goalMin;
   const d = new Date();
   if (!met(d)) d.setDate(d.getDate() - 1);
@@ -164,7 +169,7 @@ export function ratingBuckets(attempts: Attempt[], byId: Map<string, Puzzle>, si
   const g = new Map<number, { n: number; ok: number }>();
   for (const a of attempts) {
     const r = byId.get(a.puzzleId)?.rating;
-    if (r === undefined) continue;
+    if (!r) continue;              // los errores de partidas no tienen rating
     const b = Math.floor(r / size) * size;
     const x = g.get(b) ?? { n: 0, ok: 0 };
     x.n++; if (a.correct) x.ok++;
@@ -192,12 +197,12 @@ const THEME_NAMES: Record<string, string> = {
 export const prettyTheme = (t: string) => THEME_NAMES[t] ?? t.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 
 /** Errores pendientes de repaso: puzzles fallados sin un repaso correcto posterior y errores de partidas sin resolver */
-export function pendingReviews(attempts: Attempt[], reviews: Review[], mistakes: { id: string }[]) {
+export function pendingReviews(attempts: Attempt[], reviews: Review[], mistakes: { id: string; inReview?: boolean }[]) {
   const lastFail = new Map<string, string>();
   for (const a of attempts) if (!a.correct && a.date > (lastFail.get(a.puzzleId) ?? "")) lastFail.set(a.puzzleId, a.date);
   const cleared = (kind: Review["kind"], id: string, since = "") =>
     reviews.some((r) => r.kind === kind && r.refId === id && r.correct && r.date > since);
   const puzzles = [...lastFail].filter(([id, d]) => !cleared("puzzle", id, d)).length;
-  const games = mistakes.filter((m) => !cleared("game", m.id)).length;
+  const games = mistakes.filter((m) => m.inReview !== false && !cleared("game", m.id)).length;
   return { puzzles, games };
 }

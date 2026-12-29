@@ -10,11 +10,13 @@ function SummaryTable({ s }: { s: BackupSummary }) {
   return (
     <table className="kv">
       <tbody>
-        <tr><td>Current cycle</td><td>{s.cycle ? `#${s.cycle} · ${s.cycleDone}/${s.cycleTotal}` : "—"}</td></tr>
+        <tr><td>Current cycle</td><td>{s.cycle ? `${s.cycleSet ? "Set 2 · " : ""}#${s.cycle} · ${s.cycleDone}/${s.cycleTotal}` : "—"}</td></tr>
         <tr><td>Puzzle attempts</td><td>{s.attempts}</td></tr>
         <tr><td>Reviews</td><td>{s.reviews}</td></tr>
         <tr><td>Game mistakes</td><td>{s.gameMistakes}</td></tr>
         <tr><td>Opening moves</td><td>{s.repMoves ?? "—"}</td></tr>
+        <tr><td>Plan tasks · time logs</td><td>{s.tasks !== undefined ? `${s.tasks} · ${s.timeLogs ?? 0}` : "—"}</td></tr>
+        <tr><td>Games</td><td>{s.games ?? "—"}</td></tr>
         <tr><td>Puzzle set</td><td>{s.puzzles !== undefined ? `${s.puzzles} puzzles` : "not included (older backup)"}</td></tr>
         <tr><td>Last activity</td><td>{fmtDate(s.lastActivity)}</td></tr>
       </tbody>
@@ -104,7 +106,7 @@ export function Data() {
           <li>To restore it, or to move progress without signing in, <strong>Import</strong> the file on this tab.</li>
         </ol>
         <p className="small muted">The file contains your cycles (with their puzzle order), every attempt, reviews,
-          imported game mistakes, opening repertoires, settings, and the full puzzle set.
+          imported game mistakes, opening repertoires, your training plan (phases, tasks and logged time), your games, settings, and the full puzzle set.
           Your Lichess login is not included.</p>
       </Card>
 

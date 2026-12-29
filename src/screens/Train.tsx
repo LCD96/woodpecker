@@ -7,27 +7,31 @@ import { useCallback, useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PuzzleSolver, type SolveResult } from "../components/PuzzleSolver";
 import { Ring } from "../components/charts";
+import { TodayRing } from "../components/PlanParts";
 import { db, newId, type Cycle, type Puzzle } from "../lib/db";
 import { useSync } from "../lib/sync";
-import { PLAZOS, currentCycle, finishCycle, nextPuzzleId, ritmo, startNextCycle } from "../lib/cycles";
+import { PLAZOS, SET_NAMES, currentCycle, finishCycle, getPuzzle, nextPuzzleId, ritmo, setOf, startNextCycle, type CycleSet } from "../lib/cycles";
+import { WOODPECKER2 } from "../lib/puzzleBank";
 import { useSettings } from "../lib/settings";
-import { todayBreakdown } from "../lib/stats";
 
 export function Train() {
-  const cycle = useLiveQuery(async () => (await currentCycle()) ?? null, []);
+  const { activeSet, s2Deadlines } = useSettings();
+  const set: CycleSet = WOODPECKER2 ? activeSet : "s1";
+  const cycle = useLiveQuery(async () => (await currentCycle(set)) ?? null, [set]);
   const [puzzle, setPuzzle] = useState<Puzzle>();
   const [done, setDone] = useState(false);
   const [pace, setPace] = useState<Awaited<ReturnType<typeof ritmo>>>();
-  const { dailyGoalMin } = useSettings();
   const sync = useSync();
-  const today = useLiveQuery(async () => todayBreakdown(await db.attempts.toArray(), await db.reviews.toArray()));
-  const [open, setOpen] = useState<"cycle" | "today">();
-  const toggle = (w: "cycle" | "today") => setOpen(open === w ? undefined : w);
+  const [error, setError] = useState<string>();
+  const start = () => { setError(undefined); startNextCycle(set).catch((e: Error) => setError(e.message)); };
+  // En el conjunto 2 se dice siempre; en el 1, como hasta ahora
+  const setLabel = set === "s2" ? `${SET_NAMES[set]} · ` : "";
+  const [open, setOpen] = useState(false);
 
   const loadNext = useCallback(async (c: Cycle) => {
     setPace(await ritmo(c));
     const id = await nextPuzzleId(c);
-    const p = id ? await db.puzzles.get(id) : undefined;
+    const p = id ? await getPuzzle(id) : undefined;
     setPuzzle(p);
     setDone(!p);
     if (!id) await finishCycle(c);
@@ -44,7 +48,8 @@ export function Train() {
 
   const onResult = useCallback(async (r: SolveResult) => {
     if (!puzzle || !cycle) return;
-    await db.attempts.add({ id: newId(), puzzleId: puzzle.id, cycle: cycle.n, ...r, date: new Date().toISOString() });
+    await db.attempts.add({ id: newId(), puzzleId: puzzle.id, cycle: cycle.n, ...(setOf(cycle) === "s2" ? { setId: "s2" as const } : {}),
+      mode: "cycle", ...r, date: new Date().toISOString() });
     setPace(await ritmo(cycle));
   }, [puzzle, cycle]);
 
@@ -52,11 +57,12 @@ export function Train() {
     return (
       <div className="screen">
         <div className="card center">
-          <h2>Ready for cycle 1?</h2>
-          <p className="muted">Your first cycle has {PLAZOS[0]} days. The clock starts when you press the button.</p>
+          <h2>Ready for {setLabel}cycle 1?</h2>
+          <p className="muted">Your first cycle has {set === "s2" ? s2Deadlines[0] : PLAZOS[0]} days. The clock starts when you press the button.</p>
           {sync.waitingFirstSync && <p className="callout info">Downloading your progress from the cloud…</p>}
           {sync.enabled && !sync.user && <p className="small muted">Already training on another device? Sign in on the Sync tab first so this device continues that cycle.</p>}
-          <button className="btn primary" disabled={sync.waitingFirstSync} onClick={startNextCycle}>Start cycle 1</button>
+          <button className="btn primary" disabled={sync.waitingFirstSync} onClick={start}>Start {setLabel}cycle 1</button>
+          {error && <p className="callout warn">{error}</p>}
         </div>
       </div>
     );
@@ -67,30 +73,27 @@ export function Train() {
   return (
     <div className="screen train">
       <div className="train-head">
-        <span className="pill">Cycle {cycle?.n ?? "…"}</span>
+        <span className="pill">{setLabel}Cycle {cycle?.n ?? "…"}</span>
         {puzzle && <span className="muted small">★ {puzzle.rating}</span>}
         <span className="grow" />
         {pace && cycle && (
-          <Ring value={pace.hechos} max={total} label={`${pace.hechos}/${total}`} open={open === "cycle"} onToggle={() => toggle("cycle")}>
+          <Ring value={pace.hechos} max={total} label={`${pace.hechos}/${total}`} open={open} onToggle={() => setOpen(!open)}>
             <CycleInfo cycle={cycle} pace={pace} />
           </Ring>
         )}
-        {today && (
-          <Ring value={today.total} max={dailyGoalMin} label="today" open={open === "today"} onToggle={() => toggle("today")}>
-            <TodayInfo today={today} goal={dailyGoalMin} />
-          </Ring>
-        )}
+        <TodayRing block="tactica" />
       </div>
-      {open && <div className="popover-scrim" onClick={() => setOpen(undefined)} />}
+      {open && <div className="popover-scrim" onClick={() => setOpen(false)} />}
 
       {puzzle && cycle && (
         <PuzzleSolver key={`${cycle.n}-${puzzle.id}`} puzzle={puzzle} onResult={onResult} onNext={() => loadNext(cycle)} />
       )}
       {done && (
         <div className="card center">
-          <h2>Cycle {cycle?.n} complete 🎉</h2>
+          <h2>{setLabel}Cycle {cycle?.n} complete 🎉</h2>
           <p className="muted">Check the Stats tab to compare it with your earlier cycles. Take a break if you like: the next cycle's clock starts when you press the button.</p>
-          <button className="btn primary" onClick={startNextCycle}>Start cycle {(cycle?.n ?? 0) + 1}</button>
+          <button className="btn primary" onClick={start}>Start cycle {(cycle?.n ?? 0) + 1}</button>
+          {error && <p className="callout warn">{error}</p>}
         </div>
       )}
       {!puzzle && !done && <p className="muted center">Loading…</p>}
@@ -98,7 +101,6 @@ export function Train() {
   );
 }
 
-const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`);
 const fmtDate = (t: number) => new Date(t).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
 function CycleInfo({ cycle, pace }: { cycle: Cycle; pace: Awaited<ReturnType<typeof ritmo>> }) {
@@ -107,7 +109,7 @@ function CycleInfo({ cycle, pace }: { cycle: Cycle; pace: Awaited<ReturnType<typ
   const daysLate = pace.finEstimado !== undefined ? Math.ceil((pace.finEstimado - pace.fin) / 86400000) : 0;
   return (
     <>
-      <h3>Cycle {cycle.n}</h3>
+      <h3>{cycle.setId ? `${SET_NAMES.s2} · ` : ""}Cycle {cycle.n}</h3>
       <p><strong>{pace.hechos}</strong> of {total} puzzles · <strong>{Math.round((pace.hechos / (total || 1)) * 100)}%</strong></p>
       {pace.acierto !== undefined && <p className="small">First-try accuracy: <strong>{Math.round(pace.acierto * 100)}%</strong></p>}
       <p className="small">Deadline {fmtDate(pace.fin)} · {pace.diasRestantes} day{pace.diasRestantes === 1 ? "" : "s"} left</p>
@@ -118,25 +120,6 @@ function CycleInfo({ cycle, pace }: { cycle: Cycle; pace: Awaited<ReturnType<typ
           At this pace you'll finish on {fmtDate(pace.finEstimado)}{late ? `, ${daysLate} day${daysLate === 1 ? "" : "s"} after the deadline.` : ", in time."}
         </p>
       )}
-    </>
-  );
-}
-
-function TodayInfo({ today, goal }: { today: ReturnType<typeof todayBreakdown>; goal: number }) {
-  const left = goal - today.total;
-  return (
-    <>
-      <h3>Today</h3>
-      <p><strong>{fmtMin(today.total)}</strong> of {goal} min · <strong>{Math.floor((today.total / goal) * 100)}%</strong> of your goal</p>
-      <p className="small">{left > 0 ? <>{fmtMin(left)} to go</> : <span className="good">Goal reached ✓</span>}</p>
-      <table className="kv small">
-        <tbody>
-          <tr><td>Puzzles ({today.puzzlesCount})</td><td>{fmtMin(today.puzzles)}</td></tr>
-          <tr><td>Review</td><td>{fmtMin(today.review)}</td></tr>
-          <tr><td>Openings</td><td>{fmtMin(today.openings)}</td></tr>
-        </tbody>
-      </table>
-      <p className="tiny muted">Only solving time counts, not time on other screens.</p>
     </>
   );
 }

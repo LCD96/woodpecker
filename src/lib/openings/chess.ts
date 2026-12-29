@@ -47,3 +47,8 @@ export function moveNo(fen: string) {
   const [, side, , , , n] = fen.split(" ");
   return side === "w" ? `${n}.` : `${n}…`;
 }
+
+/** Comprueba que la posición sirve para jugar y analizar; devuelve el error si no */
+export function fenError(fen: string) {
+  try { new Chess(fen); return undefined; } catch (e) { return (e as Error).message.replace(/^Invalid FEN: /, ""); }
+}

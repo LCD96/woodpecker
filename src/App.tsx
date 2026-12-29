@@ -1,39 +1,87 @@
 import { useEffect, useState } from 'react'
-import { Home, type Target } from './screens/Home'
+import { Today } from './screens/Today'
+import { Week } from './screens/Week'
+import { Phases } from './screens/Phases'
 import { Train } from './screens/Train'
 import { Openings, type OpeningsView } from './screens/Openings'
 import { Stats } from './screens/Stats'
 import { Review } from './screens/Review'
 import { Settings } from './screens/Settings'
 import { Data } from './screens/Data'
+import { Games } from './screens/Games'
+import { Library } from './screens/Library'
+import { Books } from './screens/Books'
+import { Concepts } from './screens/Concepts'
+import { WOODPECKER2 } from './lib/puzzleBank'
+import type { LibraryMode } from './lib/library'
+import { AddGame } from './screens/AddGame'
+import { TimerBar } from './components/PlanParts'
 import { handleOAuthCallback } from './lib/lichess'
+import type { Target, View } from './lib/nav'
 
+// Cada pestaña agrupa varias pantallas, que se eligen arriba.
 const TABS = [
-  { id: 'home', label: 'Home', icon: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5' },
-  { id: 'train', label: 'Puzzles', icon: 'M8 21h8M7 17h10l-1-4 2-3-4-6-6 2v3l3 1-4 3z' },
-  { id: 'openings', label: 'Openings', icon: 'M6 20h12M8 16h8l-1-9h-6zM9 7l-1-3h8l-1 3M12 4V2' },
-  { id: 'stats', label: 'Stats', icon: 'M4 20h16M7 16v-5M12 16V6M17 16v-8' },
-  { id: 'review', label: 'Review', icon: 'M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4' },
-  { id: 'data', label: 'Sync', icon: 'M12 3v12M7 10l5 5 5-5M5 21h14' },
-  { id: 'settings', label: 'Settings', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1' },
-] as const
-type Tab = (typeof TABS)[number]['id']
+  { id: 'today', label: 'Today', icon: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-5h4v5',
+    views: [{ id: 'today', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'phases', label: 'Phases' }] },
+  { id: 'train', label: 'Train', icon: 'M8 21h8M7 17h10l-1-4 2-3-4-6-6 2v3l3 1-4 3z',
+    views: [{ id: 'woodpecker', label: 'Woodpecker' }, ...(WOODPECKER2 ? [{ id: 'library', label: 'Library' } as const] : []),
+      { id: 'review', label: 'Review' }, { id: 'openings', label: 'Openings' }] },
+  { id: 'games', label: 'Games', icon: 'M12 4a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M9.5 9.5h5l-1 6h-3zM7 20h10l-1.5-4.5h-7z',
+    views: [{ id: 'games', label: 'Games' }, { id: 'addGame', label: 'Add game' }] },
+  { id: 'study', label: 'Study', icon: 'M12 6.5C8.5 4.6 5.5 4.4 3 5.5v13c2.5-1.1 5.5-.9 9 1M12 6.5c3.5-1.9 6.5-2.1 9-1v13c-2.5-1.1-5.5-.9-9 1M12 6.5v13',
+    views: [{ id: 'books', label: 'Books' }, { id: 'concepts', label: 'Concepts' }] },
+  { id: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01',
+    views: [{ id: 'stats', label: 'Stats' }, { id: 'data', label: 'Sync' }, { id: 'settings', label: 'Settings' }] },
+] as const satisfies readonly { id: string; label: string; icon: string; views: readonly { id: View; label: string }[] }[]
+
+const tabOf = (v: View) => TABS.find((t) => t.views.some((x) => x.id === v))!
 
 const returningFromLichess = new URLSearchParams(location.search).has('state')
 
 function App({ startupError }: { startupError?: string }) {
-  const [tab, setTab] = useState<Tab>(returningFromLichess ? 'settings' : 'home')
+  const [view, setView] = useState<View>(returningFromLichess ? 'settings' : 'today')
+  // Última pantalla abierta de cada pestaña, para volver a ella al tocar la pestaña
+  const [lastView, setLastView] = useState<Record<string, View>>({})
   // Abrir Aperturas directamente en una vista (p. ej. entrenar desde Inicio); el contador fuerza a montarla de nuevo
   const [openingsView, setOpeningsView] = useState<{ view?: OpeningsView; n: number }>({ n: 0 })
-  const go = (t: Target) => {
-    if (typeof t === 'object') { setOpeningsView((o) => ({ view: { kind: 'train', repId: t.train }, n: o.n + 1 })); setTab('openings') }
-    else setTab(t)
+  // Igual con Partidas: abrir una partida concreta
+  const [gamesView, setGamesView] = useState<{ open?: string; n: number }>({ n: 0 })
+  const [libraryView, setLibraryView] = useState<{ mode?: LibraryMode; n: number }>({ n: 0 })
+  const [booksView, setBooksView] = useState<{ open?: string; n: number }>({ n: 0 })
+  const [conceptsView, setConceptsView] = useState<{ open?: string; n: number }>({ n: 0 })
+  const show = (v: View) => {
+    if (v === 'openings') setOpeningsView((o) => ({ n: o.n + 1 }))
+    if (v === 'games') setGamesView((o) => ({ n: o.n + 1 }))
+    if (v === 'books') setBooksView((o) => ({ n: o.n + 1 }))
+    if (v === 'concepts') setConceptsView((o) => ({ n: o.n + 1 }))
+    setLastView((l) => ({ ...l, [tabOf(v).id]: v }))
+    setView(v)
   }
-  const select = (t: Tab) => {
-    if (t === 'openings') setOpeningsView((o) => ({ n: o.n + 1 }))
-    setTab(t)
+  const go = (t: Target) => {
+    if (typeof t === 'object' && 'concept' in t) {
+      setConceptsView((o) => ({ open: t.concept, n: o.n + 1 }))
+      setLastView((l) => ({ ...l, study: 'concepts' }))
+      setView('concepts')
+    } else if (typeof t === 'object' && 'book' in t) {
+      setBooksView((o) => ({ open: t.book, n: o.n + 1 }))
+      setLastView((l) => ({ ...l, study: 'books' }))
+      setView('books')
+    } else if (typeof t === 'object' && 'library' in t) {
+      setLibraryView((o) => ({ mode: t.library, n: o.n + 1 }))
+      setLastView((l) => ({ ...l, train: 'library' }))
+      setView('library')
+    } else if (typeof t === 'object' && 'game' in t) {
+      setGamesView((o) => ({ open: t.game, n: o.n + 1 }))
+      setLastView((l) => ({ ...l, games: 'games' }))
+      setView('games')
+    } else if (typeof t === 'object') {
+      setOpeningsView((o) => ({ view: { kind: 'train', repId: t.train }, n: o.n + 1 }))
+      setLastView((l) => ({ ...l, train: 'openings' }))
+      setView('openings')
+    } else show(t)
   }
   const [error, setError] = useState<string | undefined>(startupError)
+  const tab = tabOf(view)
 
   useEffect(() => {
     handleOAuthCallback().catch((e: Error) => setError(e.message))
@@ -42,22 +90,33 @@ function App({ startupError }: { startupError?: string }) {
   return (
     <div className="app">
       <header className="topbar">
-        <button className="brand" onClick={() => select('home')}>Woodpecker</button>
-        <span className="muted small">{TABS.find((t) => t.id === tab)?.label}</span>
+        <button className="brand" onClick={() => show('today')}>Woodpecker</button>
+        {import.meta.env.DEV && <span className="dev-badge" title="Development build: Dexie Cloud is off, data stays in this browser">DEV · local data</span>}
       </header>
+      <nav className="subnav seg wide">
+        {tab.views.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => show(v.id)}>{v.label}</button>)}
+      </nav>
       {error && <p className="callout warn" onClick={() => setError(undefined)}>{error}</p>}
       <main>
-        {tab === 'home' && <Home go={go} />}
-        {tab === 'train' && <Train />}
-        {tab === 'openings' && <Openings key={openingsView.n} initial={openingsView.view} />}
-        {tab === 'stats' && <Stats />}
-        {tab === 'review' && <Review />}
-        {tab === 'data' && <Data />}
-        {tab === 'settings' && <Settings />}
+        {view === 'today' && <Today go={go} />}
+        {view === 'week' && <div className="screen"><Week go={go} /></div>}
+        {view === 'phases' && <div className="screen"><Phases /></div>}
+        {view === 'woodpecker' && <Train />}
+        {view === 'library' && <Library key={libraryView.n} go={go} initialMode={libraryView.mode} />}
+        {view === 'openings' && <Openings key={openingsView.n} initial={openingsView.view} />}
+        {view === 'games' && <div className="screen"><Games key={gamesView.n} go={go} initialOpen={gamesView.open} /></div>}
+        {view === 'addGame' && <div className="screen"><AddGame go={go} /></div>}
+        {view === 'books' && <div className="screen"><Books key={booksView.n} initialOpen={booksView.open} /></div>}
+        {view === 'concepts' && <div className="screen"><Concepts key={conceptsView.n} initialOpen={conceptsView.open} /></div>}
+        {view === 'stats' && <Stats />}
+        {view === 'review' && <Review go={go} />}
+        {view === 'data' && <Data />}
+        {view === 'settings' && <Settings />}
       </main>
+      <TimerBar />
       <nav className="tabbar">
         {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => select(t.id)} aria-current={tab === t.id}>
+          <button key={t.id} className={tab.id === t.id ? 'on' : ''} onClick={() => show(lastView[t.id] ?? t.views[0].id)} aria-current={tab.id === t.id}>
             <svg className="tab-icon" viewBox="0 0 24 24" aria-hidden><path d={t.icon} /></svg>
             {t.label}
           </button>

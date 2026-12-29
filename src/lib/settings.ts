@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { db } from "./db";
+import { db, type FixedSession } from "./db";
 import { LOCAL_KEYS } from "./migrate";
 
 export interface Settings {
@@ -15,6 +15,28 @@ export interface Settings {
   newCardsPerDay: number;
   /** De vez en cuando el rival juega algo fuera del repertorio en el entrenamiento */
   openingBonus: boolean;
+  // Planificador
+  /** Días en que se puede entrenar: 0 = lunes … 6 = domingo */
+  planDays: number[];
+  maxMinutesPerDay: number;
+  /** Sesiones fijas cada semana: la clase del club */
+  fixedSessions: FixedSession[];
+  // Partidas
+  /** Ritmos que se importan de Lichess */
+  lichessSpeeds: string[];
+  /** Tu nombre tal como sale en los PGN del club, para saber con qué color jugaste */
+  otbNames: string[];
+  /** Hasta dónde llegó la última importación de Lichess (ms) */
+  lichessImportedUntil?: number;
+  /** Profundidad de Stockfish al analizar una partida entera */
+  analysisDepth: number;
+  // Woodpecker 2
+  /** Conjunto que se entrena en Woodpecker */
+  activeSet: "s1" | "s2";
+  /** Días de cada ciclo del conjunto 2 */
+  s2Deadlines: number[];
+  /** Rango fijo del calentamiento; sin él, se calcula con tu rating estimado */
+  warmupRange?: [number, number];
 }
 
 const DEFAULTS: Settings = {
@@ -24,6 +46,14 @@ const DEFAULTS: Settings = {
   openingTolerance: 0.05,
   newCardsPerDay: 10,
   openingBonus: true,
+  planDays: [0, 1, 2, 3, 4, 5, 6],
+  maxMinutesPerDay: 90,
+  fixedSessions: [{ weekday: 1, title: "Club class", minutes: 90, blocks: ["estrategia", "analisis"] }],
+  lichessSpeeds: ["rapid", "classical"],
+  otbNames: [],
+  analysisDepth: 14,
+  activeSet: "s1",
+  s2Deadlines: [28, 21, 14, 10, 7, 5],
 };
 
 export async function getSettings(): Promise<Settings> {

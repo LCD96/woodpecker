@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Card } from "../components/charts";
+import { TodayRing } from "../components/PlanParts";
 import { OpeningTrainer } from "../components/OpeningTrainer";
 import { RepertoireEditor } from "../components/RepertoireEditor";
 import { createRepertoire, deleteRepertoire, renameRepertoire, repertoireSummaries } from "../lib/openings/repertoire";
@@ -15,6 +16,7 @@ export function Openings({ initial }: { initial?: View }) {
   const back = () => setView({ kind: "list" });
   return (
     <div className="screen">
+      <div className="ring-row end"><TodayRing block="aperturas" /></div>
       {view.kind === "list" && <RepertoireList onEdit={(repId) => setView({ kind: "edit", repId })} onTrain={(repId) => setView({ kind: "train", repId })} />}
       {view.kind === "edit" && <RepertoireEditor repId={view.repId} onExit={back} />}
       {view.kind === "train" && <OpeningTrainer key={view.repId} repId={view.repId} onExit={back} />}

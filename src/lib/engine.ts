@@ -117,11 +117,11 @@ class Engine {
 
 export const engine = new Engine();
 
-export const fmtEval = (l?: EngineLine) =>
+export const fmtEval = (l?: Pick<EngineLine, "cp" | "mate">) =>
   !l ? "…" : l.mate !== undefined ? `${l.mate > 0 ? "" : "-"}M${Math.abs(l.mate)}` : `${l.cp! > 0 ? "+" : ""}${(l.cp! / 100).toFixed(1)}`;
 
 /** 0..1, proporción de la barra para las blancas */
-export const evalToBar = (l?: EngineLine) => {
+export const evalToBar = (l?: Pick<EngineLine, "cp" | "mate">) => {
   if (!l) return 0.5;
   if (l.mate !== undefined) return l.mate > 0 ? 1 : 0;
   return 1 / (1 + Math.exp(-0.004 * l.cp!));
