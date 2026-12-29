@@ -7,7 +7,7 @@ import { Progress, Ring } from "./charts";
 import { db, newId, type Block, type Task } from "../lib/db";
 import type { Go } from "../lib/nav";
 import { startTask } from "../lib/planner";
-import { dayGoal, useDayPlan } from "../lib/progress";
+import { dayGoal, useDayPlan, useFixedRingBlock } from "../lib/progress";
 import { useSettings } from "../lib/settings";
 import { BLOCKS, addDays, blockLabel, today, weekTargets } from "../lib/plan";
 import {
@@ -81,14 +81,16 @@ export function SplitLog({ task, minutes, started, onDone }: { task: Task; minut
 
 /**
  * Anillo con el tiempo de hoy en un bloque frente a lo planeado para él; al pulsarlo, todas las tareas de hoy.
- * Sin tareas de ese bloque hoy, muestra el día entero.
+ * Sin bloque, o sin tareas de ese bloque hoy, muestra el día entero. El bloque fijado con useRingBlock manda.
  */
-export function TodayRing({ block }: { block: Block }) {
+export function TodayRing({ block: fallback }: { block?: Block }) {
   const plan = useDayPlan();
   const { dailyGoalMin } = useSettings();
   const [open, setOpen] = useState(false);
+  const fixed = useFixedRingBlock();
   if (!plan) return null;
-  const planned = plan.planned[block] ?? 0, done = plan.actual[block] ?? 0;
+  const block = fixed ?? fallback;
+  const planned = block ? plan.planned[block] ?? 0 : 0, done = block ? plan.actual[block] ?? 0 : 0;
   const [value, max, label] = planned > 0
     ? [done, planned, `${Math.round(done)}/${Math.round(planned)}m`]
     : [plan.actualTotal, dayGoal(plan, dailyGoalMin), "today"];

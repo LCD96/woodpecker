@@ -4,6 +4,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Board, type DrawShape } from "./Board";
+import { FloatingBoard } from "./FloatingBoard";
 import { engine, evalToBar, fmtEval, type EngineLine } from "../lib/engine";
 import { boardUci, dests as legalDests, lineSan, moveNo, turnOf } from "../lib/openings/chess";
 import { NAGS, nagGlyph, type Brush, type MoveNode, type Shape, type TreeNode } from "../lib/pgn/tree";
@@ -17,6 +18,10 @@ interface Props {
   engineAllowed?: boolean;
   /** Bajo el tablero, antes de la lista de jugadas */
   children?: ReactNode;
+  /** Justo debajo del tablero, p. ej. el nombre de la apertura */
+  caption?: ReactNode;
+  /** El tablero flota encima de la pantalla (libros en el móvil); los controles se quedan en su sitio */
+  floating?: boolean;
 }
 
 const BRUSHES: Brush[] = ["green", "red", "blue", "yellow"];
@@ -24,7 +29,7 @@ const NAG_CLASS: Record<number, string> = { 1: "good-move", 2: "mistake", 3: "br
 
 const fmtClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export function AnalysisBoard({ gt, orientation, onFlip, engineAllowed = true, children }: Props) {
+export function AnalysisBoard({ gt, orientation, onFlip, engineAllowed = true, children, caption, floating }: Props) {
   const { node } = gt;
   const [engineOn, setEngineOn] = useState(false);
   const [arrowMode, setArrowMode] = useState(false);
@@ -77,6 +82,13 @@ export function AnalysisBoard({ gt, orientation, onFlip, engineAllowed = true, c
     setPending(undefined);
   }, [arrowMode, pending, brush, node.shapes, setShapes]);
 
+  const board = (
+    <Board fen={node.fen} orientation={orientation} turnColor={turnOf(node.fen)} dests={dests}
+           lastMove={move ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined}
+           onMove={onMove} movableColor="both" shapes={autoShapes}
+           userShapes={userShapes} onUserShapes={onUserShapes} onSelect={onSelect} />
+  );
+
   return (
     <div className="analysis">
       {showEngine && (
@@ -85,10 +97,8 @@ export function AnalysisBoard({ gt, orientation, onFlip, engineAllowed = true, c
           <span>{fmtEval(lines[0])}</span>
         </div>
       )}
-      <Board fen={node.fen} orientation={orientation} turnColor={turnOf(node.fen)} dests={dests}
-             lastMove={move ? [move.uci.slice(0, 2), move.uci.slice(2, 4)] : undefined}
-             onMove={onMove} movableColor="both" shapes={autoShapes}
-             userShapes={userShapes} onUserShapes={onUserShapes} onSelect={onSelect} />
+      {floating ? <FloatingBoard>{board}</FloatingBoard> : board}
+      {caption}
 
       <div className="nav">
         <button className="btn" onClick={gt.first} aria-label="First">⏮</button>

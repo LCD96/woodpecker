@@ -3,6 +3,7 @@
 // (puzzles, repasos, análisis…), repartido entre las tareas del bloque por orden hasta llenarlas.
 // El objetivo diario es lo planeado; sin nada planeado, el objetivo fijo de Ajustes (los días de descanso no cuentan).
 
+import { useEffect, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, type Block, type Task } from "./db";
 import { getSettings } from "./settings";
@@ -106,3 +107,16 @@ export async function planStreak(maxDays = 365) {
 }
 
 export const usePlanStreak = () => useLiveQuery(() => planStreak(), [], 0);
+
+// Bloque que fija la pantalla abierta (un libro, un concepto) para el anillo de la cabecera
+let ringBlock: Block | undefined;
+const ringSubs = new Set<() => void>();
+const setRingBlock = (b: Block | undefined) => { ringBlock = b; ringSubs.forEach((f) => f()); };
+const subscribeRing = (f: () => void) => { ringSubs.add(f); return () => { ringSubs.delete(f); }; };
+
+/** Mientras la pantalla que lo llama está abierta, el anillo de la cabecera muestra `block` */
+export function useRingBlock(block: Block | undefined) {
+  useEffect(() => { setRingBlock(block); return () => setRingBlock(undefined); }, [block]);
+}
+
+export const useFixedRingBlock = () => useSyncExternalStore(subscribeRing, () => ringBlock);

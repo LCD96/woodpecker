@@ -2,7 +2,6 @@ import { useCallback, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PuzzleSolver, type SolveResult } from "../components/PuzzleSolver";
 import { Card } from "../components/charts";
-import { TodayRing } from "../components/PlanParts";
 import { CAUSES, PHASES } from "../lib/analysis";
 import { SET_NAMES, cycleAttempts, type CycleSet } from "../lib/cycles";
 import { db, newId, type Attempt, type GameMistake, type Puzzle, type Review as ReviewRow } from "../lib/db";
@@ -12,6 +11,7 @@ import type { Go } from "../lib/nav";
 import { useSettings } from "../lib/settings";
 import { fmtSec, prettyTheme } from "../lib/stats";
 import { usePuzzleMap } from "../lib/puzzleSet";
+import { SessionRing } from "./Library";
 
 // Repaso de errores por origen: Woodpecker (puzzles fallados en los ciclos, por conjunto), biblioteca y partidas.
 // Los que has fallado más de una vez se resaltan y van primero.
@@ -109,12 +109,15 @@ export function Review({ go }: { go: Go }) {
   const [queue, setQueue] = useState<Item[]>();
   const [idx, setIdx] = useState(0);
   const [limit, setLimit] = useState(25);
+  const [score, setScore] = useState({ ok: 0, done: 0, from: 0 });
+  const [open, setOpen] = useState(false);
   const byId = usePuzzleMap();
 
   const current = queue?.[idx];
   const onResult = useCallback(async (r: SolveResult) => {
     if (!current) return;
     await db.reviews.add({ id: newId(), kind: tab === "game" ? "game" : "puzzle", refId: current.key, correct: r.correct, timeMs: r.timeMs, date: new Date().toISOString() });
+    setScore((x) => ({ ...x, ok: x.ok + (r.correct ? 1 : 0), done: x.done + 1 }));
   }, [current, tab]);
 
   if (!data || !byId) return <div className="screen"><p className="muted center">Loading…</p></div>;
@@ -129,22 +132,21 @@ export function Review({ go }: { go: Go }) {
   const pending = items.filter((i) => !i.cleared);
   const repeats = all.filter((i) => i.misses > 1 && !i.cleared).length;
 
-  const start = (list: Item[], at = 0) => { setQueue(list); setIdx(at); };
+  const start = (list: Item[], at = 0) => { setQueue(list); setIdx(at); setScore({ ok: 0, done: 0, from: at }); };
   const switchTab = (t: Tab) => { setTab(t); setLimit(25); };
 
   if (queue && current) {
     return (
       <div className="screen">
         <div className="train-head">
-          <div className="train-meta">
-            <button className="btn ghost" onClick={() => setQueue(undefined)}>← Back</button>
-            <span className="muted small">{idx + 1}/{queue.length} · {current.title}{current.misses > 1 ? ` · missed ${current.misses}×` : ""}</span>
-          </div>
-          <span className="grow" />
-          <TodayRing block="tactica" />
+          <button className="btn ghost small" onClick={() => setQueue(undefined)}>← Back</button>
+          <span className="muted small ellipsis">{current.title}{current.misses > 1 ? ` · missed ${current.misses}×` : ""}</span>
         </div>
+        {open && <div className="popover-scrim" onClick={() => setOpen(false)} />}
         <PuzzleSolver key={current.key + idx} puzzle={current.puzzle} onResult={onResult} failHint={current.hint}
-                      onNext={() => idx + 1 < queue.length ? setIdx(idx + 1) : setQueue(undefined)} />
+                      onNext={() => idx + 1 < queue.length ? setIdx(idx + 1) : setQueue(undefined)}
+                      progress={<SessionRing done={score.done} total={queue.length - score.from} ok={score.ok} title="Review"
+                                             open={open} onToggle={() => setOpen(!open)} />} />
       </div>
     );
   }
@@ -155,13 +157,10 @@ export function Review({ go }: { go: Go }) {
 
   return (
     <div className="screen">
-      <div className="ring-row">
-        <div className="seg wide grow">
-          <button className={tab === "puzzle" ? "on" : ""} onClick={() => switchTab("puzzle")}>Woodpecker</button>
-          {free.length > 0 && <button className={tab === "library" ? "on" : ""} onClick={() => switchTab("library")}>Library</button>}
-          <button className={tab === "game" ? "on" : ""} onClick={() => switchTab("game")}>Games</button>
-        </div>
-        <TodayRing block="tactica" />
+      <div className="seg wide">
+        <button className={tab === "puzzle" ? "on" : ""} onClick={() => switchTab("puzzle")}>Woodpecker</button>
+        {free.length > 0 && <button className={tab === "library" ? "on" : ""} onClick={() => switchTab("library")}>Library</button>}
+        <button className={tab === "game" ? "on" : ""} onClick={() => switchTab("game")}>Games</button>
       </div>
 
       {tab === "game" && <GameSync />}

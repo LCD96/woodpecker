@@ -372,8 +372,6 @@ details .row { margin-top: 8px; }
 .badge.info { color: var(--accent); background: rgba(54, 146, 231, 0.12); }
 .move-table tr.gem td:first-child { background: linear-gradient(90deg, rgba(38, 194, 163, 0.14), transparent); }
 input[type="checkbox"] { flex: none; width: auto; }
-/* Puzzles: el tablero se ajusta a la altura para que los botones quepan sin scroll en el móvil */
-.solver:not(.trainer) .board-wrap { max-width: min(600px, calc(100svh - 345px)); }
 @media (max-width: 600px) { .topbar { padding: 8px 16px; } main { padding-bottom: calc(64px + env(safe-area-inset-bottom)); } }
 
 /* ---------- Inicio ---------- */
@@ -494,8 +492,13 @@ label.small { display: flex; flex-direction: column; gap: 4px; color: var(--mute
 .pdf-bar { display: flex; align-items: center; gap: 6px; }
 .pdf-bar form { display: contents; }
 .pdf-page { width: 52px; text-align: center; }
-.pdf-page-wrap { overflow: auto; border-radius: 6px; background: #fff; min-height: 120px; max-height: 80svh; -webkit-overflow-scrolling: touch; }
-.pdf-page-wrap canvas { display: block; margin: 0 auto; }
+/* La página entera cabe en este alto (PdfReader lo lee); con zoom, se desplaza dentro. pan-x pan-y: el pellizco amplía el libro, no la página */
+.pdf-page-wrap {
+  position: relative; overflow: auto; border-radius: 6px; background: #fff; min-height: 120px; max-height: calc(100svh - 150px);
+  -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; overscroll-behavior: contain;
+}
+.pdf-page-wrap:not(.zoomed) { overflow: hidden; }
+.pdf-page-wrap canvas { display: block; margin: 0 auto; will-change: transform; }
 .header-form .span2 { grid-column: 1 / -1; }
 .list li.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 
@@ -504,3 +507,57 @@ label.small { display: flex; flex-direction: column; gap: 4px; color: var(--mute
 .plan-weeks .week-no { display: flex; flex-direction: column; min-width: 64px; }
 .plan-weeks select { width: 100%; }
 .note-text { white-space: pre-wrap; font-size: 13px; margin-top: 2px; }
+
+/* ---------- Cabecera de la app con el anillo de hoy ---------- */
+.topbar { position: relative; z-index: 26; gap: 8px; padding-top: 6px; padding-bottom: 6px; min-height: 45px; }
+.topbar .ring svg { width: 24px; height: 24px; }
+.topbar .ring-pct { font-size: 11.5px; }
+.topbar .ring-label { font-size: 10px; }
+.dev-badge { padding: 1px 7px; font-size: 10px; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ---------- Puzzles: info, luego mensaje + progreso + reloj, tablero y las jugadas debajo ---------- */
+.train-head { flex-direction: row; align-items: center; gap: 8px; min-height: 30px; flex-wrap: nowrap; }
+.train-head > .btn { flex: none; }
+.solver-top { position: relative; width: 100%; max-width: min(600px, 72svh); margin: 0 auto; }
+.solver-top .ring { padding-right: 6px; }
+.solver-moves { width: 100%; max-width: min(600px, 72svh); margin: 0 auto; min-height: 28px; display: flex; }
+
+/* ---------- Tablero: sin zoom de la página encima (flechas con dos dedos) ---------- */
+.board-wrap .cg-wrap { touch-action: pan-x pan-y; }
+
+/* ---------- Pasos del análisis guiado, en pestañas ---------- */
+.step-row { position: relative; display: flex; align-items: center; gap: 6px; }
+.step-tabs { flex: 1; min-width: 0; }
+.step-tabs button { padding: 6px 2px; white-space: nowrap; }
+.step-tabs button:disabled { opacity: 0.4; cursor: default; }
+.help-btn {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
+  color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; padding: 0;
+}
+.help-btn.on { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Tablero flotante (libros en el móvil) ---------- */
+.analysis > .float-board {
+  position: fixed; z-index: 22; margin: 0; max-width: none;
+  width: min(58vw, 300px);
+  left: clamp(0px, var(--fx), calc(100vw - min(58vw, 300px)));
+  top: clamp(0px, var(--fy), calc(100svh - min(58vw, 300px) - 90px));
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0 4px 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); opacity: 0.55; transition: opacity 0.25s;
+}
+.analysis > .float-board.big {
+  width: min(92vw, 420px);
+  left: clamp(0px, var(--fx), calc(100vw - min(92vw, 420px)));
+  top: clamp(0px, var(--fy), calc(100svh - min(92vw, 420px) - 90px));
+}
+.analysis > .float-board.active { opacity: 1; }
+.float-board .board-wrap { max-width: none; }
+.float-bar { display: flex; align-items: center; gap: 2px; touch-action: none; cursor: grab; min-height: 30px; user-select: none; }
+.float-bar .btn { padding: 2px 10px; }
+.float-grip { color: var(--muted); letter-spacing: -2px; padding: 0 6px; }
+.analysis > .float-bubble {
+  position: fixed; z-index: 22; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); margin: 0;
+  width: 48px; height: 48px; max-width: none; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-h); font-size: 24px; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}

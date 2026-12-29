@@ -15,9 +15,16 @@ import { Concepts } from './screens/Concepts'
 import { WOODPECKER2 } from './lib/puzzleBank'
 import type { LibraryMode } from './lib/library'
 import { AddGame } from './screens/AddGame'
-import { TimerBar } from './components/PlanParts'
+import { TimerBar, TodayRing } from './components/PlanParts'
 import { handleOAuthCallback } from './lib/lichess'
+import type { Block } from './lib/db'
 import type { Target, View } from './lib/nav'
+
+// Bloque del anillo de la cabecera en cada pantalla; en el resto, el día entero.
+// Libros y conceptos lo fijan ellos (useRingBlock) con el bloque del que está abierto.
+const VIEW_BLOCK: Partial<Record<View, Block>> = {
+  woodpecker: 'tactica', library: 'tactica', review: 'tactica', openings: 'aperturas', games: 'analisis', addGame: 'partidas',
+}
 
 // Cada pestaña agrupa varias pantallas, que se eligen arriba.
 const TABS = [
@@ -91,7 +98,9 @@ function App({ startupError }: { startupError?: string }) {
     <div className="app">
       <header className="topbar">
         <button className="brand" onClick={() => show('today')}>Woodpecker</button>
-        {import.meta.env.DEV && <span className="dev-badge" title="Development build: Dexie Cloud is off, data stays in this browser">DEV · local data</span>}
+        {import.meta.env.DEV && <span className="dev-badge" title="Development build: Dexie Cloud is off, data stays in this browser">DEV</span>}
+        <span className="grow" />
+        <TodayRing block={VIEW_BLOCK[view]} />
       </header>
       <nav className="subnav seg wide">
         {tab.views.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} onClick={() => show(v.id)}>{v.label}</button>)}

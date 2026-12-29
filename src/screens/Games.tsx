@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { AnalysisBoard } from "../components/AnalysisBoard";
 import { GuidedAnalysis } from "../components/GuidedAnalysis";
-import { TodayRing } from "../components/PlanParts";
 import { Card } from "../components/charts";
 import { db, type AnalysisStatus, type Game } from "../lib/db";
 import { hasEvals, importLichess, lichessUrl, myScore, opponent, refreshFromLichess, toPgnDate } from "../lib/games";
@@ -138,17 +137,15 @@ function GameView({ game, onClose }: { game: Game; onClose: () => void }) {
     } catch (e) { setMsg((e as Error).message); }
   };
   const url = lichessUrl(game);
+  const caption = game.opening && <p className="small muted center ellipsis">{game.eco ? `${game.eco} ` : ""}{game.opening}</p>;
 
   return (
     <>
       <div className="ring-row">
-        <button className="btn ghost" onClick={close}>‹ Games</button>
-        <strong className="grow center">{game.white} – {game.black} · {game.result}</strong>
-        <TodayRing block="analisis" />
+        <button className="btn ghost small" onClick={close}>‹ Games</button>
+        <strong className="grow center ellipsis">{game.white} – {game.black} · {game.result}</strong>
         <button className="btn primary small" disabled={!gt.dirty} onClick={save}>Save</button>
       </div>
-      <p className="small muted center">{fmtDate(game.date)} · {game.speed}{game.timeControl ? ` ${game.timeControl}` : ""}
-        {game.event ? ` · ${game.event}` : ""}{game.round ? ` R${game.round}` : ""}{game.opening ? ` · ${game.eco ?? ""} ${game.opening}` : ""}</p>
 
       {game.source === "lichess" && !hasEvals(game.pgn) && (
         <p className="callout info">No computer analysis on Lichess yet.{" "}
@@ -162,8 +159,8 @@ function GameView({ game, onClose }: { game: Game; onClose: () => void }) {
         <button className={guided ? "" : "on"} onClick={() => setGuided(false)}>Free board</button>
       </div>
       {guided
-        ? <GuidedAnalysis game={game} gt={gt} orientation={orientation} onFlip={flip} />
-        : <AnalysisBoard gt={gt} orientation={orientation} onFlip={flip} />}
+        ? <GuidedAnalysis game={game} gt={gt} orientation={orientation} onFlip={flip} caption={caption} />
+        : <AnalysisBoard gt={gt} orientation={orientation} onFlip={flip} caption={caption} />}
 
       <Card title="Game">
         <div className="chips">

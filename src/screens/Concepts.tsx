@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Card } from "../components/charts";
-import { BlockIcon, TodayRing } from "../components/PlanParts";
+import { BlockIcon } from "../components/PlanParts";
+import { useRingBlock } from "../lib/progress";
 import {
   addConcept, conceptMinutes, ensureConcepts, isReview, planWeek, plannedIn, renameConcept,
 } from "../lib/concepts";
@@ -179,6 +180,7 @@ function ConceptView({ concept, phases, minutes, onClose }: { concept: Concept; 
   const [err, setErr] = useState<string>();
   const planned = plannedIn(phases, concept.name);
   const timing = timer?.ref?.id === concept.id;
+  useRingBlock(concept.block);
 
   const addNote = async () => {
     const url = note.url.trim();
@@ -190,9 +192,8 @@ function ConceptView({ concept, phases, minutes, onClose }: { concept: Concept; 
   return (
     <>
       <div className="ring-row">
-        <button className="btn ghost" onClick={onClose}>‹ Concepts</button>
-        <strong className="grow center">{concept.name}</strong>
-        <TodayRing block={concept.block} />
+        <button className="btn ghost small" onClick={onClose}>‹ Concepts</button>
+        <strong className="grow center ellipsis">{concept.name}</strong>
       </div>
       <p className="small muted center"><BlockIcon block={concept.block} /> {blockLabel(concept.block)} · {concept.category}
         {planned.length ? ` · ${planned.map((x) => `${x.phase.name}, week ${x.week + 1}`).join(" · ")}` : " · not planned yet"}

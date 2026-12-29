@@ -4,8 +4,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PuzzleSolver, type SolveResult } from "../components/PuzzleSolver";
-import { Card } from "../components/charts";
-import { TodayRing } from "../components/PlanParts";
+import { Card, Ring } from "../components/charts";
 import { db, type Puzzle } from "../lib/db";
 import {
   estimateRating, libraryPuzzles, randomQueue, saveFreeAttempt, themeQueue, warmupQueue, warmupRange, type LibraryMode,
@@ -26,6 +25,7 @@ export function Library({ go, initialMode = "theme" }: { go: Go; initialMode?: L
   const [mode, setMode] = useState<LibraryMode>(initialMode);
   const [session, setSession] = useState<Session>();
   const [msg, setMsg] = useState<string>();
+  const [open, setOpen] = useState(false);
 
   const start = async (m: LibraryMode, q: Promise<Puzzle[]>) => {
     const queue = await q;
@@ -44,16 +44,14 @@ export function Library({ go, initialMode = "theme" }: { go: Go; initialMode?: L
     return (
       <div className="screen">
         <div className="train-head">
-          <div className="train-meta">
-            <button className="btn ghost" onClick={() => setSession(undefined)}>← Library</button>
-            <span className="muted small">{MODES.find((m) => m.id === session.mode)!.label} · {session.idx + 1}/{session.queue.length}
-              · ✓ {session.ok}/{session.done} · ★ {current.rating}</span>
-          </div>
-          <span className="grow" />
-          <TodayRing block="tactica" />
+          <button className="btn ghost small" onClick={() => setSession(undefined)}>← Library</button>
+          <span className="muted small ellipsis">{MODES.find((m) => m.id === session.mode)!.label} · ★ {current.rating}</span>
         </div>
+        {open && <div className="popover-scrim" onClick={() => setOpen(false)} />}
         <PuzzleSolver key={`${current.id}-${session.idx}`} puzzle={current} onResult={onResult}
-                      onNext={() => setSession({ ...session, idx: session.idx + 1 })} />
+                      onNext={() => setSession({ ...session, idx: session.idx + 1 })}
+                      progress={<SessionRing done={session.done} total={session.queue.length} ok={session.ok} open={open} onToggle={() => setOpen(!open)}
+                                             title={`${MODES.find((m) => m.id === session.mode)!.label} session`} />} />
       </div>
     );
   }
@@ -74,11 +72,8 @@ export function Library({ go, initialMode = "theme" }: { go: Go; initialMode?: L
 
   return (
     <div className="screen">
-      <div className="ring-row">
-        <div className="seg wide grow">
-          {MODES.map((m) => <button key={m.id} className={mode === m.id ? "on" : ""} onClick={() => setMode(m.id)}>{m.label}</button>)}
-        </div>
-        <TodayRing block="tactica" />
+      <div className="seg wide">
+        {MODES.map((m) => <button key={m.id} className={mode === m.id ? "on" : ""} onClick={() => setMode(m.id)}>{m.label}</button>)}
       </div>
       {mode === "theme" && <ThemeMode onStart={(themes, n) => start("theme", themeQueue(themes, n))} />}
       {mode === "random" && <RandomMode onStart={(range, n) => start("random", randomQueue(range, n))} />}
@@ -92,6 +87,18 @@ export function Library({ go, initialMode = "theme" }: { go: Go; initialMode?: L
       {msg && <p className="callout warn">{msg}</p>}
       <p className="small muted center">Library puzzles come from a pool of 2500 Lichess puzzles plus set 1. They don't count toward your Woodpecker cycles.</p>
     </div>
+  );
+}
+
+/** Anillo con los puzzles hechos de la sesión (biblioteca o repaso) */
+export function SessionRing({ done, total, ok, title, open, onToggle }:
+  { done: number; total: number; ok: number; title: string; open: boolean; onToggle: () => void }) {
+  return (
+    <Ring value={done} max={total} label={`${done}/${total}`} open={open} onToggle={onToggle}>
+      <h3>{title}</h3>
+      <p><strong>{done}</strong> of {total} puzzles done</p>
+      <p className="small">Solved: <strong>{ok}</strong>{done ? ` · ${Math.round((ok / done) * 100)}%` : ""}</p>
+    </Ring>
   );
 }
 

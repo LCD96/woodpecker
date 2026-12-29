@@ -35,6 +35,8 @@ interface Props {
   onNext?: () => void;
   /** Texto bajo el tablero cuando se falla (p. ej. "In the game you played Qxd5") */
   failHint?: ReactNode;
+  /** Entre el mensaje y el reloj, p. ej. el anillo con el progreso del ciclo */
+  progress?: ReactNode;
 }
 
 /** Pausa antes de la respuesta del rival, para que se vean las dos jugadas por separado */
@@ -45,7 +47,7 @@ const fmtClock = (ms: number) => {
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 };
 
-export function PuzzleSolver({ puzzle, onResult, onNext, failHint }: Props) {
+export function PuzzleSolver({ puzzle, onResult, onNext, failHint, progress }: Props) {
   const [run] = useState(() => new PuzzleRun(puzzle));
   const [status, setStatus] = useState<Status>("intro");
   const [view, setView] = useState<View>(() => ({ fen: run.game.fen(), dests: new Map() }));
@@ -138,7 +140,8 @@ export function PuzzleSolver({ puzzle, onResult, onNext, failHint }: Props) {
     <div className="solver">
       <div className="solver-top">
         <p className="solver-msg">{message}</p>
-        {finished ? <MoveStrip ex={ex} /> : <span className="grow" />}
+        <span className="grow" />
+        {progress}
         <span className={`clock ${status === "playing" ? "running" : ""}`}>⏱ {fmtClock(elapsed)}</span>
       </div>
 
@@ -153,6 +156,7 @@ export function PuzzleSolver({ puzzle, onResult, onNext, failHint }: Props) {
         onMove={finished ? ex.onMove : onMove}
         movableColor={finished ? "both" : undefined}
       />
+      {finished && <div className="solver-moves"><MoveStrip ex={ex} /></div>}
       {finished && <ExplorerControls ex={ex} />}
 
       <div className="solver-bar">

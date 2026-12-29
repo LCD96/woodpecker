@@ -4,7 +4,7 @@
 // 3. Comparar: gráfica, imprecisiones/errores/errores graves y si coincidieron con tus dudas.
 // 4. Etiquetar tus errores (fase, tema, causa…) y mandarlos a Repaso o como candidatos al conjunto 2.
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { AnalysisBoard } from "./AnalysisBoard";
 import { Card, Progress } from "./charts";
@@ -21,8 +21,15 @@ import { useSettings } from "../lib/settings";
 import { prettyTheme } from "../lib/stats";
 
 type Step = "think" | "engine" | "compare" | "tag";
-const STEPS: { id: Step; label: string }[] = [
-  { id: "think", label: "1 · Think" }, { id: "engine", label: "2 · Engine" }, { id: "compare", label: "3 · Compare" }, { id: "tag", label: "4 · Tag" },
+const STEPS: { id: Step; label: string; help: string }[] = [
+  { id: "think", label: "1 · Think", help: "No engine yet. Go through the game and write down the critical moments, the moves you weren't sure about "
+    + "and your plans. You'll compare them with the engine in the next steps. Moves you try on this board aren't saved; only the notes are." },
+  { id: "engine", label: "2 · Engine", help: "Every move of the game gets an evaluation: Lichess's computer analysis if the game has it, "
+    + "otherwise Stockfish runs here, move by move. It's saved, so it only runs once." },
+  { id: "compare", label: "3 · Compare", help: "The graph and the list show your inaccuracies, mistakes and blunders, and whether you had flagged "
+    + "them as a doubt or a critical moment before seeing the engine. Tap one to see it on the board." },
+  { id: "tag", label: "4 · Tag", help: "Give each mistake and blunder a cause and a theme (the phase, the clock and whether you were winning are filled in). "
+    + "Then choose whether to practise it in Review or make it a candidate for Woodpecker set 2." },
 ];
 const ORDER: AnalysisStatus[] = ["pendiente", "propio", "motor", "terminado"];
 const STEP_OF: Record<AnalysisStatus, Step> = { pendiente: "think", propio: "engine", motor: "compare", terminado: "tag" };
@@ -35,9 +42,11 @@ const advance = (g: Game, to: AnalysisStatus) => {
 
 const moveLabel = (p: Point[], ply: number) => `${moveNo(p[ply - 1].fen)} ${p[ply].node!.san}`;
 
-export function GuidedAnalysis({ game, gt, orientation, onFlip }:
-  { game: Game; gt: GameTreeState; orientation: "white" | "black"; onFlip: () => void }) {
+export function GuidedAnalysis({ game, gt, orientation, onFlip, caption }:
+  { game: Game; gt: GameTreeState; orientation: "white" | "black"; onFlip: () => void; caption?: ReactNode }) {
   const [step, setStep] = useState<Step>(STEP_OF[game.analysisStatus]);
+  const [help, setHelp] = useState(false);
+  const cur = STEPS.find((s) => s.id === step)!;
   const notes = useLiveQuery(() => db.gameNotes.where("gameId").equals(game.id).sortBy("ply"), [game.id]);
   const points = useMemo(() => gamePoints(gt.tree, game.engineEvals), [gt.tree, game.engineEvals]);
   const judged = useMemo(() => judge(points), [points]);
@@ -47,14 +56,21 @@ export function GuidedAnalysis({ game, gt, orientation, onFlip }:
 
   return (
     <>
-      <div className="seg wide steps">
-        {STEPS.map((s) => (
-          <button key={s.id} className={step === s.id ? "on" : ""} disabled={(s.id === "compare" || s.id === "tag") && !evalsReady}
-                  onClick={() => setStep(s.id)}>{s.label}</button>
-        ))}
+      <div className="step-row">
+        <div className="seg wide step-tabs">
+          {STEPS.map((s) => (
+            <button key={s.id} className={step === s.id ? "on" : ""} disabled={(s.id === "compare" || s.id === "tag") && !evalsReady}
+                    onClick={() => setStep(s.id)}>{s.label}</button>
+          ))}
+        </div>
+        <button className={`help-btn ${help ? "on" : ""}`} aria-label="What is this step for?" aria-expanded={help} onClick={() => setHelp(!help)}>?</button>
+        {help && <>
+          <div className="popover-scrim" onClick={() => setHelp(false)} />
+          <div className="popover" role="dialog"><h3>{cur.label}</h3><p className="small">{cur.help}</p></div>
+        </>}
       </div>
 
-      {step === "think" && notes && <Think game={game} tree={gt.tree} notes={notes} orientation={orientation} onFlip={onFlip}
+      {step === "think" && notes && <Think game={game} tree={gt.tree} notes={notes} orientation={orientation} onFlip={onFlip} caption={caption}
         onDone={async () => { await advance(game, "propio"); setStep(evalsReady ? "compare" : "engine"); }} />}
 
       {step === "engine" && <EngineStep game={game} tree={gt.tree} lichess={hasLichessEvals(gt.tree)}
@@ -62,7 +78,7 @@ export function GuidedAnalysis({ game, gt, orientation, onFlip }:
 
       {(step === "compare" || step === "tag") && notes && <>
         <EvalGraph points={points} judged={judged} myColor={game.myColor} cur={gt.node.ply && gt.isMain ? gt.node.ply : undefined} onPick={goToPly} />
-        <AnalysisBoard gt={gt} orientation={orientation} onFlip={onFlip} engineAllowed={step === "compare"} />
+        <AnalysisBoard gt={gt} orientation={orientation} onFlip={onFlip} engineAllowed={step === "compare"} caption={caption} />
       </>}
 
       {step === "compare" && notes && <Compare points={points} mine={mine} judged={judged} notes={notes} onPick={goToPly}
@@ -83,9 +99,9 @@ function cleanTree(t: GameTree): GameTree {
   return { headers: t.headers, root: { id: "root", ply: 0, fen: t.root.fen, children: t.root.children[0] ? [strip(t.root.children[0])] : [] } };
 }
 
-function Think({ game, tree, notes, orientation, onFlip, onDone }: {
+function Think({ game, tree, notes, orientation, onFlip, onDone, caption }: {
   game: Game; tree: GameTree; notes: { id: string; ply: number; kind: NoteKind; text: string }[];
-  orientation: "white" | "black"; onFlip: () => void; onDone: () => void;
+  orientation: "white" | "black"; onFlip: () => void; onDone: () => void; caption?: ReactNode;
 }) {
   const tg = useGameTree(() => cleanTree(tree));
   const [kind, setKind] = useState<NoteKind>("duda");
@@ -105,9 +121,7 @@ function Think({ game, tree, notes, orientation, onFlip, onDone }: {
 
   return (
     <>
-      <p className="callout info">No engine yet. Go through the game and write down the critical moments, the moves you
-        weren't sure about and your plans. You'll compare them with the engine in the next steps.</p>
-      <AnalysisBoard gt={tg} orientation={orientation} onFlip={onFlip} engineAllowed={false}>
+      <AnalysisBoard gt={tg} orientation={orientation} onFlip={onFlip} engineAllowed={false} caption={caption}>
         <div className="panel note-form">
           <div className="row between">
             <strong className="small">Note at {label(ply)}</strong>
@@ -120,7 +134,6 @@ function Think({ game, tree, notes, orientation, onFlip, onDone }: {
           <button className="btn small primary" disabled={!text.trim()} onClick={add}>Add note</button>
         </div>
       </AnalysisBoard>
-      <p className="small muted">Moves you try on this board aren't saved; only the notes are.</p>
 
       <Card title={`Your notes (${notes.length})`}>
         {!notes.length && <p className="small muted">No notes yet.</p>}

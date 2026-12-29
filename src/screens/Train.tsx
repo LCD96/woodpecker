@@ -7,7 +7,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PuzzleSolver, type SolveResult } from "../components/PuzzleSolver";
 import { Ring } from "../components/charts";
-import { TodayRing } from "../components/PlanParts";
 import { db, newId, type Cycle, type Puzzle } from "../lib/db";
 import { useSync } from "../lib/sync";
 import { PLAZOS, SET_NAMES, currentCycle, finishCycle, getPuzzle, nextPuzzleId, ritmo, setOf, startNextCycle, type CycleSet } from "../lib/cycles";
@@ -75,18 +74,16 @@ export function Train() {
       <div className="train-head">
         <span className="pill">{setLabel}Cycle {cycle?.n ?? "…"}</span>
         {puzzle && <span className="muted small">★ {puzzle.rating}</span>}
-        <span className="grow" />
-        {pace && cycle && (
-          <Ring value={pace.hechos} max={total} label={`${pace.hechos}/${total}`} open={open} onToggle={() => setOpen(!open)}>
-            <CycleInfo cycle={cycle} pace={pace} />
-          </Ring>
-        )}
-        <TodayRing block="tactica" />
       </div>
       {open && <div className="popover-scrim" onClick={() => setOpen(false)} />}
 
       {puzzle && cycle && (
-        <PuzzleSolver key={`${cycle.n}-${puzzle.id}`} puzzle={puzzle} onResult={onResult} onNext={() => loadNext(cycle)} />
+        <PuzzleSolver key={`${cycle.n}-${puzzle.id}`} puzzle={puzzle} onResult={onResult} onNext={() => loadNext(cycle)}
+          progress={pace && (
+            <Ring value={pace.hechos} max={total} label={`${pace.hechos}/${total}`} open={open} onToggle={() => setOpen(!open)}>
+              <CycleInfo cycle={cycle} pace={pace} />
+            </Ring>
+          )} />
       )}
       {done && (
         <div className="card center">

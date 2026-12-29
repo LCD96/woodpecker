@@ -2,11 +2,12 @@
 // con un tablero de análisis al lado. Lo que se estudia en el tablero se guarda con el libro (bookStudies, sincronizado)
 // para volver a abrirlo luego. El tiempo cuenta para el bloque del libro.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { AnalysisBoard } from "../components/AnalysisBoard";
 import { Card } from "../components/charts";
-import { BlockIcon, TodayRing } from "../components/PlanParts";
+import { BlockIcon } from "../components/PlanParts";
+import { useRingBlock } from "../lib/progress";
 import { PdfReader } from "../components/PdfReader";
 import { PositionEditor } from "../components/PositionEditor";
 import {
@@ -20,6 +21,11 @@ import { useSync } from "../lib/sync";
 import { fmtMin, startTimer, useActiveTime, useTimer } from "../lib/time";
 
 const ORDER: BookStatus[] = ["activo", "en-cola", "consulta", "terminado"];
+
+// Debajo de este ancho el PDF y el tablero no caben lado a lado: el tablero flota encima del PDF
+const NARROW = "(max-width: 899px)";
+const useNarrow = () => useSyncExternalStore((f) => { const m = matchMedia(NARROW); m.addEventListener("change", f); return () => m.removeEventListener("change", f); },
+  () => matchMedia(NARROW).matches);
 
 export function Books({ initialOpen }: { initialOpen?: string }) {
   const sync = useSync();
@@ -103,6 +109,8 @@ function BookView({ book, minutes, onClose }: { book: Book; minutes: number; onC
   useEffect(() => { loadBookFile(book.id).then((f) => setFile(f ?? null)); }, [book.id, book.fileName]);
   // Con el PDF abierto el tiempo cuenta solo (en papel, con el cronómetro)
   useActiveTime(book.block, "book", book.id, !!file);
+  useRingBlock(book.block);
+  const narrow = useNarrow();
 
   const onPage = useCallback((n: number) => db.books.update(book.id, { currentPage: n }), [book.id]);
   const onPageCount = useCallback((n: number) => { if (n !== book.pageCount) db.books.update(book.id, { pageCount: n }); }, [book.id, book.pageCount]);
@@ -151,9 +159,8 @@ function BookView({ book, minutes, onClose }: { book: Book; minutes: number; onC
   return (
     <>
       <div className="ring-row">
-        <button className="btn ghost" onClick={() => { if (discard()) onClose(); }}>‹ Books</button>
-        <strong className="grow center">{book.title}</strong>
-        <TodayRing block={book.block} />
+        <button className="btn ghost small" onClick={() => { if (discard()) onClose(); }}>‹ Books</button>
+        <strong className="grow center ellipsis">{book.title}</strong>
       </div>
 
       <div className={`book-layout ${board ? "with-board" : ""}`}>
@@ -177,7 +184,7 @@ function BookView({ book, minutes, onClose }: { book: Book; minutes: number; onC
         </div>
         {board && (
           <div className="book-board">
-            <BookBoard gt={gt} title={study.title} saved={!!study.id && !dirty}
+            <BookBoard gt={gt} title={study.title} floating={narrow && !!file} saved={!!study.id && !dirty}
                        onTitle={(t) => setStudy({ ...study, title: t, edited: true })} onSave={saveStudy} onNew={newStudy} />
           </div>
         )}
@@ -218,14 +225,14 @@ function PaperProgress({ book }: { book: Book }) {
 }
 
 /** Tablero para seguir las partidas del libro, con su título; se pueden colocar posiciones */
-function BookBoard({ gt, title, saved, onTitle, onSave, onNew }: {
-  gt: GameTreeState; title: string; saved: boolean; onTitle: (t: string) => void; onSave: () => void; onNew: () => void;
+function BookBoard({ gt, title, saved, floating, onTitle, onSave, onNew }: {
+  gt: GameTreeState; title: string; saved: boolean; floating: boolean; onTitle: (t: string) => void; onSave: () => void; onNew: () => void;
 }) {
   const [orientation, setOrientation] = useState<"white" | "black">("white");
   const [editing, setEditing] = useState(false);
   if (editing) return <PositionEditor initialFen={gt.tree.root.fen} onCancel={() => setEditing(false)} onDone={(f) => { gt.reset(emptyTree(f)); setEditing(false); }} />;
   return (
-    <AnalysisBoard gt={gt} orientation={orientation} onFlip={() => setOrientation(orientation === "white" ? "black" : "white")}>
+    <AnalysisBoard gt={gt} orientation={orientation} floating={floating} onFlip={() => setOrientation(orientation === "white" ? "black" : "white")}>
       <div className="row">
         <input className="grow" placeholder="Title, e.g. Réti – Bogoljubov, 1924" value={title} onChange={(e) => onTitle(e.target.value)} />
         <button className="btn small primary" disabled={saved} onClick={onSave}>{saved ? "Saved ✓" : "Save"}</button>
