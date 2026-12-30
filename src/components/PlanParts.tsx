@@ -9,7 +9,8 @@ import type { Go } from "../lib/nav";
 import { startTask } from "../lib/planner";
 import { dayGoal, useDayPlan, useFixedRingBlock } from "../lib/progress";
 import { useSettings } from "../lib/settings";
-import { BLOCKS, addDays, blockLabel, today, weekTargets } from "../lib/plan";
+import { WOODPECKER2 } from "../lib/puzzleBank";
+import { BLOCKS, addDays, blockLabel, fmtDay, today, weekTargets } from "../lib/plan";
 import {
   addManualTime, discardTimer, fmtMin, minutesBetween, pauseTimer, resumeTimer, startTimer, stopTimer, timerMs, useTimer,
 } from "../lib/time";
@@ -28,13 +29,15 @@ export function TaskRow({ task, go, hint, progress, children }:
       <div className="grow">
         <div className="task-title"><BlockIcon block={task.block} /> {task.title}</div>
         <div className="list-sub">{blocksLabel(task)} · {progress !== undefined ? `${Math.round(progress)} of ` : ""}{task.minutes} min
-          {task.source === "manual" ? " · added by you" : ""}{hint ? <> · {hint}</> : null}</div>
+          {task.source === "manual" ? " · added by you" : ""}{task.moved && task.from ? ` · from ${fmtDay(task.from)}` : ""}{hint ? <> · {hint}</> : null}</div>
         {progress !== undefined && <Progress value={progress} max={task.minutes} />}
         {logging && <SplitLog task={task} minutes={task.minutes} onDone={() => setLogging(false)} />}
         {children}
       </div>
       {!task.done && (
         <div className="task-actions">
+          {/* Calentamiento antes de una partida lenta: unos puzzles fáciles de la biblioteca */}
+          {task.refType === "game" && WOODPECKER2 && <button className="btn ghost small" onClick={() => go({ library: "warmup" })}>Warm up</button>}
           <button className="btn small" onClick={() => startTask(task, go)}>Start</button>
           {isClass && !logging && <button className="btn ghost small" onClick={() => setLogging(true)}>Log</button>}
         </div>

@@ -7,10 +7,10 @@ import { Card } from "../components/charts";
 import { BlockIcon } from "../components/PlanParts";
 import { useRingBlock } from "../lib/progress";
 import {
-  addConcept, conceptMinutes, ensureConcepts, isReview, planWeek, plannedIn, renameConcept,
+  addConcept, conceptMinutes, ensureConcepts, isReview, namesOf, planWeek, plannedIn, renameConcept,
 } from "../lib/concepts";
 import { db, newId, type Block, type Concept, type Phase } from "../lib/db";
-import { BLOCKS, addDays, blockLabel, fmtDay, phaseOn, phaseWeek, phaseWeeks, today } from "../lib/plan";
+import { BLOCKS, blockLabel, conceptBlockOf, fmtDay, phaseOn, phaseWeek, phaseWeekStart, phaseWeeks, today } from "../lib/plan";
 import { useSync } from "../lib/sync";
 import { fmtMin, startTimer, useTimer } from "../lib/time";
 
@@ -67,34 +67,49 @@ function PhasePlan({ phases, concepts, info, onOpen }: {
   const weeks = Math.max(phaseWeeks(p) ?? 12, p.concepts?.length ?? 0);
   const nowWeek = phaseOn(phases, day)?.id === p.id ? phaseWeek(p, day) : -1;
   const byName = new Map(concepts.map((c) => [key(c.name), c]));
-  // Primero los del bloque principal de la fase (estrategia o finales)
-  const focus = p.blocks.some((b) => b.block === "finales") ? "finales" : "estrategia";
+  // Primero los del bloque de conceptos de la fase (estrategia o finales)
+  const focus = conceptBlockOf(p);
   const options = [...concepts].sort((a, b) => Number(b.block === focus) - Number(a.block === focus) || a.block.localeCompare(b.block) || a.name.localeCompare(b.name));
 
   return (
     <Card title={<select value={p.id} onChange={(e) => setPhaseId(e.target.value)} aria-label="Phase">
       {phases.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}>
-      <p className="small muted">One concept per week. The planner names its sessions after it, and Today shows it.</p>
+      <p className="small muted">Weeks run Monday to Sunday. One concept a week, or two that go together. The planner names its {blockLabel(focus).toLowerCase()} sessions
+        after them; if a session isn't done by Sunday, the rest of the plan moves back a week.</p>
       <ul className="list plan-weeks">
         {Array.from({ length: weeks }, (_, w) => {
-          const name = p.concepts?.[w] ?? "";
-          const c = name && byName.get(key(name));
+          const names = namesOf(p.concepts?.[w]);
+          const set = (i: number, v: string) => planWeek(p, w, v ? names.map((x, j) => (j === i ? v : x)).concat(i >= names.length ? [v] : []) : names.filter((_, j) => j !== i));
           return (
             <li key={w} className={w === nowWeek ? "on" : ""}>
               <div className="week-no small">
                 <strong>Week {w + 1}</strong>
-                <span className="muted">{fmtDay(addDays(p.start, w * 7), { day: "numeric", month: "short" })}</span>
+                <span className="muted">{fmtDay(phaseWeekStart(p, w), { day: "numeric", month: "short" })}</span>
               </div>
               <div className="grow">
-                <select value={c ? c.name : isReview(name) ? "Review" : name} onChange={(e) => planWeek(p, w, e.target.value || undefined)} aria-label={`Week ${w + 1}`}>
-                  <option value="">—</option>
-                  <option value="Review">Review (go over earlier weeks)</option>
-                  {name && !c && !isReview(name) && <option value={name}>{name}</option>}
-                  {options.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
-                </select>
-                {c && info(c) && <div className="list-sub">{info(c)}</div>}
+                {[...names, ...(names.length < 2 && !(names.length === 1 && isReview(names[0])) ? [""] : [])].map((name, i) => {
+                  const c = name && byName.get(key(name));
+                  // La segunda casilla vacía es para añadir otro concepto a la semana
+                  if (i > 0 && !name) return (
+                    <select key={i} className="add-concept" value="" onChange={(e) => set(i, e.target.value)} aria-label={`Add to week ${w + 1}`}>
+                      <option value="">+ another concept</option>
+                      {options.filter((o) => !names.includes(o.name)).map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
+                    </select>
+                  );
+                  return (
+                    <div key={i} className="row">
+                      <select className="grow" value={c ? c.name : isReview(name) ? "Review" : name} onChange={(e) => set(i, e.target.value)} aria-label={`Week ${w + 1}`}>
+                        <option value="">—</option>
+                        {i === 0 && <option value="Review">Review (go over earlier weeks)</option>}
+                        {name && !c && !isReview(name) && <option value={name}>{name}</option>}
+                        {options.map((o) => <option key={o.id} value={o.name}>{o.name}</option>)}
+                      </select>
+                      {c && <button className="btn ghost small" onClick={() => onOpen(c.id)}>Open</button>}
+                      {c && info(c) && <div className="list-sub">{info(c)}</div>}
+                    </div>
+                  );
+                })}
               </div>
-              {c && <button className="btn ghost small" onClick={() => onOpen(c.id)}>Open</button>}
             </li>
           );
         })}

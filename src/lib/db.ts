@@ -148,6 +148,32 @@ export interface PhaseBlock {
   /** Sesiones por semana; sin indicar, una por cada ~45 min (táctica: cada ~15) */
   sessions?: number;
   resourceId?: string;
+  /** De dónde salen las sesiones y con qué peso; sin indicar, el concepto de la semana (en el bloque de conceptos) */
+  sources?: PhaseSource[];
+  /** Qué toca cada semana en el bloque ("Albin: 4.Nf3 and 5.g3"…), una entrada por semana de contenido */
+  notes?: string[];
+}
+
+/**
+ * Fuente de las sesiones de un bloque. Las sesiones de la semana se reparten por peso entre las fuentes,
+ * compensando de una semana a otra. concept: el concepto de la semana · book: un libro · theme: el maestro del mes.
+ */
+export interface PhaseSource {
+  kind: "concept" | "book" | "theme";
+  bookId?: string;
+  weight: number;
+  /** Qué toca cada semana con esta fuente ("Games 1–2"…); se desplaza con ella si una sesión se queda sin hacer */
+  notes?: string[];
+}
+
+/** Tema por fechas en lugar de por semanas (fase 4: un maestro al mes) */
+export interface PhaseTheme {
+  start: string;
+  end?: string;
+  name: string;
+  focus?: string;
+  /** Libro de ese tema (Fischer en noviembre): sus sesiones lo abren */
+  bookId?: string;
 }
 
 /** Fase del plan; fechas YYYY-MM-DD. Sin `end` no termina. */
@@ -158,8 +184,14 @@ export interface Phase {
   end?: string;
   reviewDate?: string;
   blocks: PhaseBlock[];
-  /** Un concepto de estrategia por semana, desde el inicio de la fase */
-  concepts?: string[];
+  /**
+   * Conceptos por semana de contenido (semanas de lunes a domingo; la 1 es la que contiene el inicio).
+   * Cada entrada, un nombre o varios; "" deja la semana vacía.
+   */
+  concepts?: (string | string[])[];
+  /** Bloque al que van los conceptos; sin indicar, estrategia */
+  conceptBlock?: Block;
+  themes?: PhaseTheme[];
   notes?: string;
 }
 
@@ -176,6 +208,21 @@ export interface Task {
   split?: Block[];
   done: boolean;
   source: "auto" | "manual";
+  /**
+   * Contenido que avanza semana a semana (`${faseId}:${bloque}:${fuente}`) y qué entrada es (`item`).
+   * Si una sesión no se hace antes del domingo, pasa a la semana siguiente y el contenido se desplaza una semana.
+   */
+  stream?: string;
+  item?: number;
+  /** Concepto de la semana como tema de una sesión de libro (cuando el concepto no tiene sesión propia) */
+  topicItem?: number;
+  /** Conceptos que trata la sesión, para abrir su ficha */
+  topics?: string[];
+  /** Veces que ha pasado al día siguiente sin hacerse, y su día original */
+  moved?: number;
+  from?: string;
+  /** Análisis: la tarea de la partida a la que va unido */
+  after?: string;
 }
 
 /** Sesión fija semanal (p. ej. la clase del club), que el planificador coloca antes que nada */
@@ -247,7 +294,10 @@ export interface GameNote {
 
 // ---------- Libros ----------
 
-/** activo: el que lees ahora (uno por bloque) · en-cola: el siguiente · consulta: de referencia, sin orden */
+/**
+ * Etiquetas tuyas, sin reglas: activo (lo lees ahora, puede haber varios) · en-cola · consulta · terminado.
+ * Qué libros usa cada fase y con qué peso lo dicen sus fuentes (PhaseSource); un libro terminado deja de recibir sesiones.
+ */
 export type BookStatus = "activo" | "en-cola" | "terminado" | "consulta";
 
 export interface Book {

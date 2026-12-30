@@ -12,6 +12,7 @@ import { Games } from './screens/Games'
 import { Library } from './screens/Library'
 import { Books } from './screens/Books'
 import { Concepts } from './screens/Concepts'
+import { PhaseReview } from './screens/PhaseReview'
 import { WOODPECKER2 } from './lib/puzzleBank'
 import type { LibraryMode } from './lib/library'
 import { AddGame } from './screens/AddGame'
@@ -38,7 +39,7 @@ const TABS = [
   { id: 'study', label: 'Study', icon: 'M12 6.5C8.5 4.6 5.5 4.4 3 5.5v13c2.5-1.1 5.5-.9 9 1M12 6.5c3.5-1.9 6.5-2.1 9-1v13c-2.5-1.1-5.5-.9-9 1M12 6.5v13',
     views: [{ id: 'books', label: 'Books' }, { id: 'concepts', label: 'Concepts' }] },
   { id: 'more', label: 'More', icon: 'M5 12h.01M12 12h.01M19 12h.01',
-    views: [{ id: 'stats', label: 'Stats' }, { id: 'data', label: 'Sync' }, { id: 'settings', label: 'Settings' }] },
+    views: [{ id: 'stats', label: 'Stats' }, { id: 'phaseReview', label: 'Phase review' }, { id: 'data', label: 'Sync' }, { id: 'settings', label: 'Settings' }] },
 ] as const satisfies readonly { id: string; label: string; icon: string; views: readonly { id: View; label: string }[] }[]
 
 const tabOf = (v: View) => TABS.find((t) => t.views.some((x) => x.id === v))!
@@ -118,6 +119,7 @@ function App({ startupError }: { startupError?: string }) {
         {view === 'books' && <div className="screen"><Books key={booksView.n} initialOpen={booksView.open} /></div>}
         {view === 'concepts' && <div className="screen"><Concepts key={conceptsView.n} initialOpen={conceptsView.open} /></div>}
         {view === 'stats' && <Stats />}
+        {view === 'phaseReview' && <div className="screen"><PhaseReview /></div>}
         {view === 'review' && <Review go={go} />}
         {view === 'data' && <Data />}
         {view === 'settings' && <Settings />}

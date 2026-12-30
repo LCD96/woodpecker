@@ -48,7 +48,8 @@ const DEFAULTS: Settings = {
   openingBonus: true,
   planDays: [0, 1, 2, 3, 4, 5, 6],
   maxMinutesPerDay: 90,
-  fixedSessions: [{ weekday: 1, title: "Club class", minutes: 90, blocks: ["estrategia", "analisis"] }],
+  // La clase del club es tiempo aparte: su día se quita de los días de entrenamiento en lugar de planearla
+  fixedSessions: [],
   lichessSpeeds: ["rapid", "classical"],
   otbNames: [],
   analysisDepth: 14,

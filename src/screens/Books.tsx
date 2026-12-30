@@ -70,7 +70,7 @@ export function Books({ initialOpen }: { initialOpen?: string }) {
         );
       })}
       <AddBook />
-      <p className="small muted center">One book is read at a time per block; finishing it starts the next one in its queue.
+      <p className="small muted center">The status is just your label. Which books each phase uses, and how much, is set in Phases; a finished book stops getting sessions.
         PDFs stay on the device where you add them.</p>
     </>
   );

@@ -412,13 +412,23 @@ main:has(~ .timerbar) { padding-bottom: calc(120px + env(safe-area-inset-bottom)
 .week-blocks { display: flex; flex-direction: column; gap: 10px; }
 .week-nav { padding: 0 2px; }
 .add-task { display: flex; flex-direction: column; gap: 8px; }
-.phase-dates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 12px; color: var(--muted); }
-.phase-dates label { display: flex; flex-direction: column; gap: 3px; }
-.phase-dates input { padding: 6px; font-size: 13px; }
+/* Las fechas y desplegables no encogen solos (en el móvil se salían): celdas con min-width 0 y, si no caben, otra fila */
+.phase-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 6px; font-size: 12px; color: var(--muted); }
+.phase-dates label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.phase-dates input, .phase-dates select { padding: 6px; font-size: 13px; width: 100%; min-width: 0; }
 .phase-blocks input[type="number"] { width: 72px; padding: 5px 6px; }
 .phase-blocks td { padding: 3px 4px; }
 label.small { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .card-head h3 .pill { margin-left: 4px; }
+.block-detail, .theme-row { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.source-row { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.source-row label.small { flex-direction: row; align-items: center; }
+.source-row input[type="number"] { width: 52px; padding: 5px 6px; }
+.source-row select { min-width: 0; }
+.review-table td, .review-table th { padding: 4px 4px; text-align: right; }
+.review-table td:first-child, .review-table th:first-child { text-align: left; }
+.review-table th { font-weight: 600; font-size: 12px; }
+.review-table + .review-table { margin-top: 8px; }
 .block-icon { width: 1em; height: 1em; vertical-align: -0.15em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Tablero de análisis y editor de posición ---------- */
@@ -506,6 +516,10 @@ label.small { display: flex; flex-direction: column; gap: 4px; color: var(--mute
 .plan-weeks li { align-items: center; }
 .plan-weeks .week-no { display: flex; flex-direction: column; min-width: 64px; }
 .plan-weeks select { width: 100%; }
+.plan-weeks .grow { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.plan-weeks .row { flex-wrap: nowrap; }
+.plan-weeks .row select { min-width: 0; }
+.plan-weeks .add-concept { color: var(--muted); font-size: 12px; }
 .note-text { white-space: pre-wrap; font-size: 13px; margin-top: 2px; }
 
 /* ---------- Cabecera de la app con el anillo de hoy ---------- */

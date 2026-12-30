@@ -192,7 +192,7 @@ function Woodpecker2() {
   );
 }
 
-/** Sesiones fijas (la clase del club): día, minutos y de qué bloques se descuentan */
+/** Sesiones fijas (la clase del club): día, minutos y a qué bloques va su tiempo */
 function FixedSessions() {
   const { fixedSessions } = useSettings();
   const save = (xs: FixedSession[]) => setSetting("fixedSessions", xs);
@@ -219,8 +219,8 @@ function FixedSessions() {
         </div>
       ))}
       <button className="btn small" onClick={() => save([...fixedSessions, { weekday: 1, title: "Club class", minutes: 90, blocks: ["estrategia", "analisis"] }])}>Add fixed session</button>
-      <p className="small muted">Planned first on its day, and its minutes come out of the selected blocks' weekly time (split evenly).
-        When you finish it, you say how the time was actually split.</p>
+      <p className="small muted">Shown on its day as extra time: it doesn't count toward the day's limits or take minutes from the plan.
+        When you finish it, you say how the time was split. For time you don't want in the app at all, untick that day above instead.</p>
     </>
   );
 }
